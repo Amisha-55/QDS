@@ -23,7 +23,7 @@ This guide provides a reproducible, step-by-step procedure for demonstrating the
                       ┌────────────────────────────────────────┐
                       │          RESEARCH CORE (src/)          │
                       │  - Ed25519 Classical Verification      │
-                      │  - Quantum Swap-Test Teleportation     │
+                      │  - Quantum Teleportation Simulation    │
                       │  - In-Memory Replay Nonce Cache        │
                       │  - Multi-Layer Threat Classification   │
                       └────────────────────────────────────────┘
@@ -130,7 +130,7 @@ flutter run -d <DEVICE_ID_Y> --dart-define=QDS_GATEWAY_HOST=<HOST_LAN_IP>
      - Classical Signature: `Valid`
      - Quantum Verification: `Valid`
      - Replay Check: `Passed`
-     - Quantum Swap-Test Accuracy: `~98% - 99%`
+     - Quantum Verification Accuracy: `100%` (packets are simulated without channel noise)
 5. **Observe Security Center:**
    - Navigate to the **Security** tab on either device.
    - Global status shows **Trusted** with the verified audit log entry.
@@ -151,7 +151,7 @@ Open Terminal 2 in the repository root directory:
 ```bash
 python -m attack_console --target ws://127.0.0.1:8000/ws --attack forgery
 ```
-*(Use `--host <HOST_LAN_IP>` if running across LAN).*
+*(Use `--host <HOST_LAN_IP>` if running across LAN. Forgery and replay then reuse the latest message sent from Client X, so send one first. The channel attack must run on the gateway machine.)*
 
 **Observable Behavior:**
 1. **Attack Console Terminal:**
@@ -224,7 +224,7 @@ python -m attack_console --target ws://127.0.0.1:8000/ws --attack channel
    Detected Type:             CHANNEL_ATTACK
    Classical Signature Valid: True
    QDS Verification Valid:    False
-   Verification Accuracy:     ~60% - 65% (below threshold)
+   Verification Accuracy:     ~33% (below threshold)
    ```
 3. **Client Y (Receiver UI):**
    - Status: `SUSPICIOUS`.
@@ -232,13 +232,13 @@ python -m attack_console --target ws://127.0.0.1:8000/ws --attack channel
    - Verification Details shows:
      - Classical Signature: `Valid` (distinguishing classical crypto from quantum telemetry)
      - QDS Quantum Verification: `Invalid`
-     - Swap fidelity below 0.95 threshold.
+     - Accuracy below 0.95 threshold.
 
 ---
 
 ### STEP 10: Demonstrate Resilience & Recovery
 1. **Dismiss Threat Alert**: Tap the close (`×`) icon on the banner; notice the banner dismisses and does not repeatedly popup on page rebuilds.
-2. **Role Reset / Switch**: Navigate to **Profile** $\to$ **Reset Identity**. Switch from Sender X to Receiver Y. Notice stored credentials update and the socket re-registers without restarting the app.
+2. **Role Reset / Switch**: Navigate to **Profile** $\to$ **Reset Identity**. Switch from Sender X to Receiver Y. Notice stored credentials update and the socket re-registers without restarting the app. If another device already claimed that role, registration is refused; restart the gateway to release it.
 3. **Gateway Disconnection**: Stop the gateway (`Ctrl+C` in Terminal 1).
    - Flutter app reflects disconnected/reconnecting state gracefully.
    - No app crashes or unhandled exceptions occur.
@@ -253,5 +253,6 @@ python -m attack_console --target ws://127.0.0.1:8000/ws --attack channel
 | :--- | :--- | :--- |
 | Gateway shows offline on Android emulator | Android emulator localhost loopback | Connect using `10.0.2.2:8000` via `--dart-define=QDS_GATEWAY_HOST=10.0.2.2`. |
 | Physical phone cannot connect to gateway | Firewall or wrong IP | 1. Ensure phone and PC are on the same Wi-Fi network.<br>2. Run `ipconfig` to obtain the correct IPv4 address.<br>3. Allow port 8000 in Windows Defender Firewall.<br>4. Pass `--dart-define=QDS_GATEWAY_HOST=<HOST_LAN_IP>`. |
+| Messages fail right after connecting | Another device claimed this role, or the app's stored secret was cleared | Restart the gateway, then reconnect the devices. |
 | Port 8000 already in use | Previous gateway process running | Terminate old Python process: `taskkill /F /IM python.exe` (Windows) or use a different port `--port 8080`. |
 | Message shows "Sending" indefinitely | WebSocket disconnected | Check gateway terminal log to confirm client registration was received. |

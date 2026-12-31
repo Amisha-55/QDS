@@ -12,7 +12,7 @@ SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "src"))
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-from attack_suite import QDSAttackSuite
+from attack_suite import QDSAttackSuite, scenario_status
 from arbiter_protocol import QDSArbiterProtocol
 from math_model import QDSMathematicalModel
 from teleportation import teleport_state, calculate_bob_probability
@@ -28,7 +28,7 @@ def print_banner():
     print("       Teleportation-Based Quantum Digital Signatures")
     print("             Smart India Hackathon (SIH 2026)")
     print("=" * 72)
-    print("  [No AI/ML | Pure Quantum Principles & Information-Theoretic Security]")
+    print("  [No AI/ML | Quantum-Inspired Simulation & Statistical Detection]")
     print("=" * 72)
 
 
@@ -57,7 +57,7 @@ def demo_attack_suite():
     print(f"{'Scenario Name':<26} | {'Final Verdict':<10} | {'Threat Class':<28} | {'Status'}")
     print("-" * 78)
     for r in results:
-        status = "[DETECTED/STOPPED]" if r["detected"] or r["attack_type"] == "CLEAN_LEGITIMATE" else "[VULNERABLE]"
+        status = scenario_status(r)
         print(f"{r['attack_type']:<26} | {r['final_decision']:<10} | {r['threat_classification']:<28} | {status}")
 
 
@@ -70,15 +70,15 @@ def demo_arbiter():
     print(f"Bob Verification:  {res['bob_verification']['decision']} (Error: {res['bob_verification']['bob_error']:.3f}, Threshold s_v: {res['dual_thresholds']['s_v (Bob)']:.3f})")
     print(f"Charlie Decision:  {res['charlie_arbitration']['ruling']}")
     print(f"Repudiation Bound: P_repudiate <= {res['charlie_arbitration']['repudiation_probability_bound']:.2e}")
-    print(f"Guaranteed Verdict: {'[PROVABLY SECURE - UNREPUDIABLE]' if res['non_repudiation_guaranteed'] else '[DISPUTE UNRESOLVED]'}")
+    print(f"Outcome:           {'[SIGNATURE UPHELD]' if res['non_repudiation_guaranteed'] else '[DISPUTE UNRESOLVED]'}")
 
 
 def demo_math_bounds():
-    print("\n--- [4] Information-Theoretic Mathematical Security Bounds ---")
+    print("\n--- [4] Idealised Mathematical Bounds ---")
     model = QDSMathematicalModel()
-    print("Analytical Forgery Probability Scaling (Hoeffding Inequality):")
+    print("Forgery bound if signing bases were secret (Hoeffding inequality):")
     for n in [8, 16, 32, 64, 128, 256]:
-        pf = model.calculate_forgery_probability(num_qubits=n, error_rate=0.02, threshold=0.15)
+        pf = model.calculate_forgery_probability(num_qubits=n, threshold=0.15)
         print(f"  N = {n:3d} qubits | P_forgery <= {pf:.2e}")
 
 
@@ -93,7 +93,7 @@ def main():
         demo_math_bounds()
 
         print("\n" + "=" * 72, flush=True)
-        print("  [SUCCESS] All Quantum Threat Detection Modules Verified Successfully.", flush=True)
+        print("  [SUCCESS] Demonstration completed.", flush=True)
         print("  To launch the Interactive Web Dashboard, run:", flush=True)
         print("    streamlit run dashboard/app.py", flush=True)
         print("=" * 72, flush=True)

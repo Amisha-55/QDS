@@ -15,12 +15,12 @@ if %errorlevel% neq 0 (
 )
 echo.
 
-echo [2/4] Generating Publication-Grade Visual Analytics...
-python benchmarks\generate_plots.py
+echo [2/4] Executing Comprehensive Benchmark Suite...
+python benchmarks\run_benchmarks.py
 echo.
 
-echo [3/4] Executing Comprehensive Benchmark Suite...
-python benchmarks\run_benchmarks.py
+echo [3/4] Generating Visual Analytics From Benchmark Results...
+python benchmarks\generate_plots.py
 echo.
 
 echo [4/4] Launching Interactive CLI Demo...
@@ -28,7 +28,7 @@ python run_demo.py
 echo.
 
 echo ======================================================================
-echo   ALL VERIFICATIONS PASSED SUCCESSFULLY!
+echo   TEST SUITE PASSED. SEE BENCHMARK OUTPUT ABOVE FOR DETECTION RATES.
 echo   To launch the graphical web dashboard, run: run_dashboard.bat
 echo ======================================================================
 pause

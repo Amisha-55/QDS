@@ -9,8 +9,10 @@ Directly interfaces with the existing research core (src/) to perform:
 """
 
 import os
+import re
 import sys
 import logging
+import threading
 from typing import Any, Dict, Tuple
 
 # Ensure existing research modules in src/ can be imported without modifying them
@@ -40,12 +42,29 @@ logger = logging.getLogger("qds_gateway.handlers")
 
 KEYS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "keys"))
 
+# User IDs become part of a key file name, so path characters are not allowed
+_USER_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_KEYS_LOCK = threading.Lock()
+
+
+def is_valid_user_id(user_id: Any) -> bool:
+    """Check that a user ID is a short string of letters, digits, '_' or '-'."""
+    return isinstance(user_id, str) and _USER_ID_PATTERN.fullmatch(user_id) is not None
+
 
 def ensure_user_keys(user_id: str) -> Tuple[Any, Any]:
     """
     Ensure an Ed25519 key pair exists for user_id and is registered in the trusted registry.
     Uses classical_signature.py and trusted_keys.py directly.
     """
+    if not is_valid_user_id(user_id):
+        raise ValueError("User ID may only contain letters, digits, '_' and '-' (max 64).")
+
+    with _KEYS_LOCK:
+        return _load_or_create_keys(user_id)
+
+
+def _load_or_create_keys(user_id: str) -> Tuple[Any, Any]:
     os.makedirs(KEYS_DIR, exist_ok=True)
     priv_file = os.path.join(KEYS_DIR, f"{user_id}_private.pem")
 
@@ -133,25 +152,38 @@ def process_raw_packet(
     """
     Process a pre-formed or attack-modified packet through the research verification pipeline.
     Preserves raw findings without altering the packet.
-    """
-    logger.info("Processing raw packet from '%s' to '%s'", sender_id, receiver_id)
 
-    claimed_signer = packet.get("payload", {}).get("signer_id", sender_id)
+    The envelope names the packet's claimed signer as sender, because that is the
+    identity being verified. sender_id is only used when the packet names no signer.
+    """
+    claimed_signer = packet.get("payload", {}).get("signer_id") or sender_id
+    if not isinstance(claimed_signer, str):
+        raise ValueError("Packet 'signer_id' must be a string.")
+    logger.info("Processing raw packet from '%s' to '%s'", claimed_signer, receiver_id)
+
     message_content = packet.get("payload", {}).get("message", "")
+    if not isinstance(message_content, str):
+        raise ValueError("Packet 'message' must be a string.")
 
     # Retrieve trusted public key for the claimed signer
     if user_exists(claimed_signer):
         trusted_pub_key = get_public_key(claimed_signer)
+        verification_result = verify_packet(packet, trusted_pub_key, threshold=threshold)
     else:
-        # Fallback to sender_id if claimed signer not in registry
-        _, trusted_pub_key = ensure_user_keys(claimed_signer)
+        # No trusted key: the signature cannot be verified, so reject it
+        logger.warning("Packet claims unregistered signer '%s'", claimed_signer)
+        verification_result = {
+            "signer_id": claimed_signer,
+            "classical_signature_valid": False,
+            "qds_result": {"decision": "NOT VERIFIED"},
+            "replay_detected": False,
+            "final_decision": "INVALID / SUSPICIOUS",
+        }
 
-    # Verify through research pipeline
-    verification_result = verify_packet(packet, trusted_pub_key, threshold=threshold)
     attack_type = classify_attack(verification_result)
 
     envelope = create_message_result_envelope(
-        sender_id=sender_id,
+        sender_id=claimed_signer,
         receiver_id=receiver_id,
         message=message_content,
         packet=packet,

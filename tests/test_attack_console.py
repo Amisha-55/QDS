@@ -50,6 +50,8 @@ def clean_state():
 class MockGatewayClient:
     """In-memory client wrapping FastAPI TestClient for live testing without spawning a subprocess."""
 
+    shares_local_keys = True
+
     def __init__(self, test_client: TestClient):
         self.client = test_client
 
@@ -57,8 +59,9 @@ class MockGatewayClient:
         with self.client.websocket_connect("/ws") as ws:
             ws.send_json({
                 "type": "register",
-                "user_id": sender_id,
+                "user_id": "ATTACKER-test",
                 "role": "sender",
+                "client_secret": "attacker-secret",
             })
             _ = ws.receive_json()
 
@@ -67,23 +70,6 @@ class MockGatewayClient:
                 "sender_id": sender_id,
                 "receiver_id": receiver_id,
                 "packet": packet,
-            })
-            return ws.receive_json()
-
-    def dispatch_message(self, sender_id: str, receiver_id: str, message: str) -> dict:
-        with self.client.websocket_connect("/ws") as ws:
-            ws.send_json({
-                "type": "register",
-                "user_id": sender_id,
-                "role": "sender",
-            })
-            _ = ws.receive_json()
-
-            ws.send_json({
-                "type": "message",
-                "sender_id": sender_id,
-                "receiver_id": receiver_id,
-                "message": message,
             })
             return ws.receive_json()
 
@@ -111,7 +97,9 @@ def test_attack_wrappers_call_existing_research_functions():
     # 4. Channel manipulation wrapper
     manipulated = prepare_channel_manipulated_packet(legit_packet, priv_key, attack_type="bit_flip")
     q_sig = manipulated["payload"]["qds_signature"]["quantum_signature"]
-    assert q_sig["overall_accuracy"] == 0.0
+    # A bit flip leaves X-basis qubits unchanged and inverts the rest
+    for element in q_sig["elements"]:
+        assert element["accuracy"] == (1.0 if element["basis"] == "X" else 0.0)
 
 
 def test_live_gateway_forgery_attack():
@@ -173,3 +161,22 @@ def test_live_gateway_channel_manipulation_attack():
         assert sec["qds_valid"] is False
         assert sec["final_decision"] == "INVALID / SUSPICIOUS"
         assert sec["likely_attack_type"] == "CHANNEL_ATTACK"
+
+
+def test_remote_gateway_attacks_use_captured_packets():
+    """Without the gateway's keys, attacks reuse a packet the victim really sent."""
+    with TestClient(app) as test_client:
+        private_key, _ = ensure_user_keys("X")
+        captured = build_replay_packet("Pay 100", private_key, "X")
+        client = MockGatewayClient(test_client)
+        client.dispatch_packet("X", "Y", captured)
+
+        client.shares_local_keys = False
+        client.capture_packet = lambda signer_id: captured
+
+        replay = execute_replay_attack(client)["details"]["security"]
+        assert replay["likely_attack_type"] == "REPLAY"
+        forgery = execute_forgery_attack(client)["details"]["security"]
+        assert forgery["likely_attack_type"] == "FORGERY_OR_IMPERSONATION"
+        with pytest.raises(RuntimeError):
+            execute_channel_manipulation_attack(client)

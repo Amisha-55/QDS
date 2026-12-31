@@ -14,9 +14,12 @@ import streamlit as st
 
 # Add src to sys.path
 SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
-if SRC_DIR not in sys.path:
-    sys.path.insert(0, SRC_DIR)
+ROOT_DIR = os.path.dirname(SRC_DIR)
+for path in (ROOT_DIR, SRC_DIR):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
+from benchmarks.run_benchmarks import execute_comprehensive_benchmark, summarize
 from math_model import QDSMathematicalModel
 from arbiter_protocol import QDSArbiterProtocol
 from classical_signature import generate_key_pair
@@ -24,17 +27,19 @@ from forgery_attack import simulate_forgery
 from impersonation_attack import simulate_impersonation
 from replay_attack import build_replay_packet, simulate_replay, reset_replay_registry
 from security_pipeline import classify_attack, verify_packet, simulate_channel_attack
+from threat_detector import comprehensive_threat_classification
 from teleportation import teleport_state, calculate_bob_probability
 from config import SHOTS, THRESHOLD, NOISE_PROBABILITY
 
 
 def _pipeline_packet_result(packet, public_key, attack_type, message, started_at):
     """Adapt the shared pipeline result to the dashboard telemetry contract."""
-    result = verify_packet(packet, public_key, threshold=sim_threshold)
+    # The slider sets a maximum error rate; the verifier takes a minimum accuracy
+    result = verify_packet(packet, public_key, threshold=1.0 - sim_threshold)
     detected_type = classify_attack(result)
     qds_result = result.get("qds_result", {})
     final_decision = result.get("final_decision", "INVALID / SUSPICIOUS")
-    error_rate = 1.0 - qds_result.get("verification_accuracy", qds_result.get("accuracy", 1.0))
+    error_rate = 1.0 - qds_result.get("verification_accuracy", 0.0)
 
     return {
         "attack_type": attack_type,
@@ -75,20 +80,14 @@ def run_pipeline_attack(attack_type, message, tampered_message=None, state="Z", 
 
     if attack_type == "REPLAY":
         packet = build_replay_packet(message, private_key, "Alice")
-        verify_packet(packet, public_key, threshold=sim_threshold)
+        verify_packet(packet, public_key, threshold=1.0 - sim_threshold)
         replayed = simulate_replay(packet)
-        result = _pipeline_packet_result(replayed, public_key, attack_type, message, started_at)
-        result["replay_detected"] = True
-        result["detected"] = True
-        result["final_decision"] = "REJECT"
-        return result
+        return _pipeline_packet_result(replayed, public_key, attack_type, message, started_at)
 
-    counts = simulate_channel_attack(state, noise_probability, sim_shots)
-    zero_count = counts.get("0", 0)
-    one_count = counts.get("1", 0)
-    total = zero_count + one_count
-    error_rate = one_count / total if total else 1.0
-    detected = error_rate > sim_threshold
+    counts = simulate_channel_attack(state, noise_probability, sim_shots, attack=attack)
+    evaluation = comprehensive_threat_classification(counts, sim_shots, threshold=sim_threshold)
+    error_rate = evaluation["error_rate"]
+    detected = evaluation["detected"]
     return {
         "attack_type": f"CHANNEL_{attack.upper()}",
         "message": message,
@@ -203,27 +202,27 @@ arbiter = st.session_state["arbiter_protocol"]
 # =============================================================
 if nav_selection == "1. Executive Overview":
     st.markdown('<div class="main-header">Quantum-Inspired Cyber Threat Detection Framework</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-header">Defending Teleportation-Based Quantum Digital Signatures against Post-Quantum Threats without AI/ML</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-header">Defending Teleportation-Based Quantum Digital Signatures with Statistical Detection, without AI/ML</div>', unsafe_allow_html=True)
 
     col1, col2, col3, col4 = st.columns(4)
     with col1:
-        st.metric("Information-Theoretic Security", "Active", "No-Cloning Theorem")
+        st.metric("Quantum Layer", "Simulated", "Qiskit Aer")
     with col2:
         st.metric("Adversarial Attack Coverage", "4 Classes", "Forgery, Spoof, Replay, Noise")
     with col3:
         st.metric("Detection Methodology", "Non-AI/ML", "Pure Pauli Measurements")
     with col4:
-        st.metric("Complexity", "O(N) Verification", "Deterministic Accept")
+        st.metric("Complexity", "O(N) Verification", "Linear in message bits")
 
     st.markdown("---")
     st.subheader("System Workflow Architecture")
     
     st.info("""
-    **Core Innovation:** Conventional digital signatures (RSA, ECDSA) will collapse under Shor's quantum algorithm.
-    Our solution deploys **teleportation-based Quantum Digital Signatures (QDS)** utilizing EPR Bell-pairs ($|\\Phi^+\\rangle$) 
+    **Research prototype:** Large quantum computers running Shor's algorithm would break RSA and ECDSA.
+    This project simulates **teleportation-based Quantum Digital Signatures (QDS)** utilizing EPR Bell-pairs ($|\\Phi^+\\rangle$) 
     and Pauli eigenstate encoding in mutually unbiased bases ($X, Y, Z$). Threats are isolated strictly via 
-    **quantum measurement statistics, Chernoff-Hoeffding confidence bounds, and Likelihood Ratio Hypothesis Testing**—eliminating 
-    the unpredictability and black-box vulnerabilities of AI/ML.
+    **quantum measurement statistics, Chernoff-Hoeffding confidence bounds, and Likelihood Ratio Hypothesis Testing**.
+    Packet authenticity comes from Ed25519; the quantum layer demonstrates channel-disturbance detection.
     """)
 
     st.markdown("### Protocol Multi-Stage Defense Pipeline")
@@ -456,10 +455,9 @@ elif nav_selection == "3. Adversarial Threat Simulator":
         # Visual Banner
         if res.get("final_decision") == "ACCEPT":
             if res.get("attack_type") == "CLEAN_LEGITIMATE":
-                st.success("✅ **LEGITIMATE SIGNATURE ACCEPTED**: All classical fingerprints, projective measurement accuracies, and nonces verified deterministically.")
+                st.success("✅ **LEGITIMATE SIGNATURE ACCEPTED**: All classical fingerprints, projective measurement accuracies, and nonces verified.")
             else:
-                # This handles the harmless channel noise!
-                st.success(f"✅ **PACKET ACCEPTED**: Channel noise ({res.get('attack_type')}) detected but falls within safe mathematical bounds. No malicious interception.")
+                st.warning(f"⚠️ **NOT DETECTED**: `{res.get('attack_type')}` stayed within the error threshold. A Pauli operator does not change its own eigenstates (e.g. bit_flip on X), so a single state cannot reveal it. Full packets use random bases, which do.")
         else:
             st.error(f"🚨 **CYBER ATTACK DETECTED & DEFLECTED**: Attack Vector: `{res.get('threat_classification')}` | Severity: `{res.get('severity', 'HIGH')}` | Action: Immediate Rejection.")
         with st.expander("View Full Diagnostic Telemetry"):
@@ -470,15 +468,15 @@ elif nav_selection == "3. Adversarial Threat Simulator":
 # =============================================================
 elif nav_selection == "4. Non-Repudiation Arbiter (3-Party)":
     st.markdown('<div class="main-header">3-Party Non-Repudiation Arbiter Protocol</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-header">Information-Theoretic Dispute Resolution Between Alice (Signer), Bob (Recipient), and Charlie (Arbiter)</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-header">Simulated Dispute Resolution Between Alice (Signer), Bob (Recipient), and Charlie (Arbiter)</div>', unsafe_allow_html=True)
 
     st.info("""
     **The Non-Repudiation Challenge:** In digital signature schemes, a signer may cheat by signing a contract, 
     and later repudiating ("I never signed that, my key was compromised or you forged it"). 
-    In our QDS framework, **dual thresholds** guarantee that:
+    In our QDS framework, **dual thresholds** are chosen so that:
     $$channel\\_noise < s_v < s_a < 0.50$$
-    If Bob accepts (error $\\le s_v$), Alice cannot produce states that Charlie will reject ($> s_a$), 
-    with cheating probability bounded by $P_{\\text{repudiate}} \\le 2^{-\\beta N}$.
+    If Bob accepts (error $\\le s_v$), Charlie is unlikely to reject ($> s_a$) for large $N$:
+    $P_{\\text{repudiate}} \\le \\exp(-2N(s_a - s_v)^2)$. Short messages give a weak bound.
     """)
 
     arb_msg = st.text_input("Contract / Document Content", value="SMART_INDIA_HACKATHON_WINNER_AWARD_DECLARATION")
@@ -507,7 +505,7 @@ elif nav_selection == "4. Non-Repudiation Arbiter (3-Party)":
             st.write(f"**Verdict:** {d['charlie_arbitration']['verdict_summary']}")
 
         if d["non_repudiation_guaranteed"]:
-            st.success("⚖️ **NON-REPUDIATION DETERMINISTICALLY GUARANTEED**: Alice's signature is legally and mathematically binding.")
+            st.success("⚖️ **SIGNATURE UPHELD**: Bob accepted and Charlie's independent check agrees.")
         else:
             st.error("⚠️ Dispute unresolved due to threshold violation.")
 
@@ -515,32 +513,34 @@ elif nav_selection == "4. Non-Repudiation Arbiter (3-Party)":
 # TAB 5: MATHEMATICAL BOUNDS & SECURITY ENGINE
 # =============================================================
 elif nav_selection == "5. Mathematical Bounds & Security Engine":
-    st.markdown('<div class="main-header">Mathematical Modeling & Theoretical Proofs</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-header">Analytical Formulations Supporting Information-Theoretic Security Without Machine Learning</div>', unsafe_allow_html=True)
+    st.markdown('<div class="main-header">Mathematical Modeling & Statistical Bounds</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-header">Idealised Bounds for a Protocol with Secret Bases</div>', unsafe_allow_html=True)
 
     st.markdown("""
     ### 1. Forgery Probability Upper Bound
-    Under the Quantum No-Cloning Theorem, an adversary attempting to forge quantum states without knowing 
-    the secret basis choices $\{X, Y, Z\}$ incurs an intrinsic error rate of $p_{\\text{error}} = 0.50$.
+    An adversary who must guess the secret basis $\{X, Y, Z\}$ is wrong 2/3 of the time and then errs
+    half the time, so the expected error rate is $e_{\\text{attack}} = 1/3$. This assumes secret bases; the
+    prototype sends them in the packet, where Ed25519 is what prevents forgery.
     By **Hoeffding's Inequality**, for an $N$-qubit signature and threshold $\\tau$:
-    $$P_{\\text{forgery}} \\le \\exp\\left( -2 N (\\tau - p_{\\text{channel}})^2 \\right)$$
+    $$P_{\\text{forgery}} \\le \\exp\\left( -2 N (e_{\\text{attack}} - \\tau)^2 \\right)$$
     """)
 
     col_m1, col_m2 = st.columns([1, 1])
     with col_m1:
         st.subheader("Dynamic Forgery Bound Calculator")
         calc_n = st.slider("Qubit Signature Length (N)", 8, 256, 32, 8)
-        calc_err = st.slider("Observed Channel Error Rate", 0.0, 0.15, 0.02, 0.01)
+        calc_err = st.slider("Honest Channel Error Rate", 0.0, 0.15, 0.02, 0.01)
         calc_thresh = st.slider("Security Threshold", 0.05, 0.30, 0.15, 0.01)
         
-        p_forg = QDSMathematicalModel.calculate_forgery_probability(calc_n, calc_err, calc_thresh)
-        st.metric("Analytical Forgery Probability Upper Bound", f"{p_forg:.4e}")
-        st.caption(f"Security margin Δ = {calc_thresh - calc_err:.3f}")
+        p_forg = QDSMathematicalModel.calculate_forgery_probability(calc_n, calc_thresh)
+        p_reject = QDSMathematicalModel.calculate_false_rejection_probability(calc_n, calc_err, calc_thresh)
+        st.metric("Forgery Probability Upper Bound", f"{p_forg:.4e}")
+        st.metric("False Rejection Upper Bound", f"{p_reject:.4e}")
 
     with col_m2:
         st.subheader("P_forgery Scaling Curve")
         qubit_range = np.arange(8, 256, 8)
-        probs = [QDSMathematicalModel.calculate_forgery_probability(n, calc_err, calc_thresh) for n in qubit_range]
+        probs = [QDSMathematicalModel.calculate_forgery_probability(n, calc_thresh) for n in qubit_range]
         curve_df = pd.DataFrame({"Qubits (N)": qubit_range, "Forgery Probability": probs})
         st.line_chart(curve_df.set_index("Qubits (N)"))
 
@@ -564,22 +564,23 @@ elif nav_selection == "6. Performance & Benchmark Analytics":
     st.markdown('<div class="sub-header">Empirical Validation: True Positive Rate, False Positive Rate, and Latency Profiles</div>', unsafe_allow_html=True)
 
     csv_sih = os.path.join(SRC_DIR, "..", "data", "sih_benchmark_results.csv")
-    csv_pipe = os.path.join(SRC_DIR, "..", "data", "pipeline_security_dataset.csv")
-    csv_path = csv_sih if os.path.exists(csv_sih) else csv_pipe
+    csv_path = csv_sih
 
     if os.path.exists(csv_path):
         df = pd.read_csv(csv_path)
         st.write(f"Loaded `{len(df)}` benchmark experiment records from `{os.path.basename(csv_path)}`.")
 
-        c1, c2, c3, c4 = st.columns(4)
-        with c1:
-            st.metric("Total Trials", len(df))
-        with c2:
-            st.metric("Legitimate Acceptance Rate", "100.0%")
-        with c3:
-            st.metric("Threat Detection Rate", "100.0%")
-        with c4:
-            st.metric("Algorithmic Complexity", "O(N) Linear")
+        for scope, title in (("packet", "Full packets"), ("single_state", "Single qubit states")):
+            summary = summarize(df[df["scope"] == scope].to_dict("records"))
+            st.subheader(title)
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                st.metric("Trials", summary["trials"])
+            with c2:
+                st.metric("Legitimate Acceptance Rate", f"{1 - summary['fpr']:.1%}")
+            with c3:
+                st.metric("Threat Detection Rate", f"{summary['recall']:.1%}")
+        st.caption("Single states miss an attack that matches their own basis (3 of 9 combinations).")
 
         st.subheader("Dataset Preview")
         st.dataframe(df.head(10))
@@ -593,19 +594,18 @@ elif nav_selection == "6. Performance & Benchmark Analytics":
         fc1, fc2 = st.columns(2)
         with fc1:
             if os.path.exists(p1):
-                st.image(p1, caption="Confusion Matrix: 100% Precision & Recall")
+                st.image(p1, caption="Confusion Matrices from the Saved Benchmark")
             if os.path.exists(p3):
-                st.image(p3, caption="Exponential Decay of Forgery Probability")
+                st.image(p3, caption="Idealised Forgery Bound (Secret Bases)")
         with fc2:
             if os.path.exists(p2):
-                st.image(p2, caption="Separation of Channel Noise vs. Malicious Tampering")
+                st.image(p2, caption="Simulated Channel Noise vs. Pauli Attacks")
     else:
         st.info("Benchmark dataset not yet generated. Click below to run benchmark:")
         if st.button("Generate Benchmark Dataset Now", type="primary"):
             with st.spinner("Running automated security benchmark..."):
-                from benchmarks.run_benchmarks import execute_comprehensive_benchmark
                 execute_comprehensive_benchmark()
                 st.success("Benchmark completed! Refresh page to view.")
 
 st.markdown("---")
-st.caption("Quantum-Inspired Cyber Threat Detection Framework | Smart India Hackathon 2026 | Built for Information-Theoretic Security")
+st.caption("Quantum-Inspired Cyber Threat Detection Framework | Smart India Hackathon 2026")

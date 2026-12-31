@@ -1,8 +1,8 @@
 """
-Mathematical Formulation & Information-Theoretic Security Engine for Teleportation-Based QDS
+Mathematical Formulation & Statistical Bounds for Teleportation-Based QDS
 
 Provides:
-1. Information-Theoretic Forgery Probability Bounds (P_forgery <= 2^{-alpha * N})
+1. Idealised Forgery and False-Rejection Probability Bounds
 2. Trace Distance and Quantum State Fidelity Metrics
 3. Chernoff-Hoeffding Statistical Confidence Bounds
 4. Optimal Verification & Repudiation Threshold Calibration (s_a, s_v)
@@ -11,6 +11,10 @@ Provides:
 
 import math
 from typing import Dict, Tuple, Any
+
+
+# Expected per-qubit error when guessing among 3 bases: (2/3) * (1/2)
+BASIS_GUESS_ERROR = 1.0 / 3.0
 
 
 class QDSMathematicalModel:
@@ -30,32 +34,55 @@ class QDSMathematicalModel:
     @staticmethod
     def calculate_forgery_probability(
         num_qubits: int,
-        error_rate: float,
-        threshold: float
+        threshold: float,
+        attack_error_rate: float = BASIS_GUESS_ERROR
     ) -> float:
         """
-        Derives analytical upper bound on forgery probability under
-        the quantum no-cloning theorem and mutually unbiased bases (MUBs).
+        Upper bound on the probability that a basis-guessing forger passes
+        verification, i.e. that its observed error stays below the threshold.
 
-        If an attacker (Eve or Bob) attempts to forge a signature without
-        knowing the secret Pauli bases {X, Y, Z}, measuring in the wrong
-        basis yields an error probability of 0.5 per bit.
+        A forger who does not know the secret Pauli bases {X, Y, Z} guesses
+        wrong 2/3 of the time and then errs with probability 1/2, giving an
+        expected error of 1/3 per qubit.
 
         By Hoeffding's Inequality:
-            P_forgery <= exp( -2 * N * (threshold - error_rate)^2 )
+            P_forgery <= exp( -2 * N * (attack_error_rate - threshold)^2 )
+
+        ASSUMPTION: the bases are secret. In this prototype they travel inside
+        the packet, so the bound describes an ideal protocol. Forgery resistance
+        in the prototype comes from Ed25519.
 
         Returns probability in range [0.0, 1.0].
         """
         if num_qubits <= 0:
             return 1.0
 
-        if error_rate >= threshold:
+        if threshold >= attack_error_rate:
             return 1.0
 
-        delta = threshold - error_rate
+        return QDSMathematicalModel._hoeffding_tail(num_qubits, attack_error_rate - threshold)
+
+    @staticmethod
+    def calculate_false_rejection_probability(
+        num_qubits: int,
+        channel_error: float,
+        threshold: float
+    ) -> float:
+        """
+        Upper bound on the probability that an honest signature is rejected
+        because channel noise pushes its error above the threshold:
+            P_reject <= exp( -2 * N * (threshold - channel_error)^2 )
+        """
+        if num_qubits <= 0 or channel_error >= threshold:
+            return 1.0
+
+        return QDSMathematicalModel._hoeffding_tail(num_qubits, threshold - channel_error)
+
+    @staticmethod
+    def _hoeffding_tail(num_qubits: int, delta: float) -> float:
+        """exp(-2 * N * delta^2), guarded against underflow."""
         exponent = -2.0 * num_qubits * (delta ** 2)
 
-        # Prevent underflow
         if exponent < -700:
             return 0.0
 
@@ -172,9 +199,8 @@ class QDSMathematicalModel:
         Security conditions for Non-Repudiation:
             channel_error < s_v < s_a < 0.50
 
-        If Bob accepts (error <= s_v), Alice cannot successfully repudiate
-        to Charlie because Bob can forward states that satisfy Charlie's
-        looser threshold s_a with probability 1 - 2^{-O(N)}.
+        If Bob accepts (error <= s_v), Charlie's looser threshold s_a makes it
+        unlikely, for large N, that he rejects the same signature.
         """
         s_v = channel_error + safety_margin
         s_a = s_v + safety_margin
@@ -190,5 +216,5 @@ if __name__ == "__main__":
     model = QDSMathematicalModel()
     print("=== QDS Mathematical Bounds Demonstration ===")
     for n in [8, 16, 32, 64, 128]:
-        p_f = model.calculate_forgery_probability(num_qubits=n, error_rate=0.03, threshold=0.15)
+        p_f = model.calculate_forgery_probability(num_qubits=n, threshold=0.15)
         print(f"N={n:3d} qubits | P_forgery <= {p_f:.2e}")

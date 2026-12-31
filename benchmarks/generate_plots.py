@@ -1,9 +1,10 @@
 """
 Publication-Grade Visual Analytics & Figure Generator
-Creates ROC curves, confusion matrices, and forgery probability scaling plots.
+Creates confusion matrices, channel separation and forgery probability scaling plots.
 Smart India Hackathon 2026
 """
 
+import csv
 import os
 import sys
 import numpy as np
@@ -15,25 +16,25 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from math_model import QDSMathematicalModel
+from noisy_channel import run_noisy_experiment
+from run_benchmarks import OUTPUT_CSV, summarize
 
 FIG_DIR = os.path.join(os.path.dirname(__file__), "..", "docs", "figures")
 os.makedirs(FIG_DIR, exist_ok=True)
 
 
 def plot_forgery_scaling():
-    """Generates Hoeffding Analytical Forgery Probability Scaling Curves."""
+    """Plots the idealised Hoeffding bound on basis-guessing forgery."""
     qubit_range = np.arange(8, 256, 4)
-    thresholds = [0.10, 0.15, 0.20]
-    error_rate = 0.02
 
     plt.figure(figsize=(8, 5))
-    for tau in thresholds:
-        probs = [QDSMathematicalModel.calculate_forgery_probability(n, error_rate, tau) for n in qubit_range]
-        plt.semilogy(qubit_range, probs, label=f"Threshold $\\tau$ = {tau:.2f} (Margin = {tau - error_rate:.2f})", linewidth=2.2)
+    for tau in [0.10, 0.15, 0.20]:
+        probs = [QDSMathematicalModel.calculate_forgery_probability(n, tau) for n in qubit_range]
+        plt.semilogy(qubit_range, probs, label=f"Threshold $\\tau$ = {tau:.2f}", linewidth=2.2)
 
-    plt.title("Information-Theoretic Forgery Probability vs. Signature Length (N)", fontsize=13, fontweight="bold")
+    plt.title("Idealised Forgery Bound vs. Signature Length (secret bases assumed)", fontsize=12, fontweight="bold")
     plt.xlabel("Number of Signature Qubits (N)", fontsize=11)
-    plt.ylabel("Forgery Probability Upper Bound $P_{forgery}$ (Log Scale)", fontsize=11)
+    plt.ylabel("Upper Bound on $P_{forgery}$ (Log Scale)", fontsize=11)
     plt.grid(True, which="both", ls="--", alpha=0.5)
     plt.legend(fontsize=10)
     plt.tight_layout()
@@ -45,27 +46,24 @@ def plot_forgery_scaling():
 
 
 def plot_confusion_matrix():
-    """Renders high-contrast confusion matrix for SIH documentation."""
-    cm = np.array([[5, 0],   # Actual Clean: [TN=5, FP=0]
-                   [0, 25]]) # Actual Attack: [FN=0, TP=25]
+    """Renders confusion matrices from the saved benchmark results."""
+    with open(OUTPUT_CSV, newline="", encoding="utf-8") as f:
+        records = list(csv.DictReader(f))
 
-    fig, ax = plt.subplots(figsize=(6, 5))
-    cax = ax.matshow(cm, cmap="Blues", alpha=0.85)
-
-    for i in range(2):
-        for j in range(2):
-            val = cm[i, j]
-            color = "white" if val > 15 else "black"
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+    for ax, scope, title in zip(axes, ("packet", "single_state"), ("Full packets", "Single qubit states")):
+        s = summarize([r for r in records if r["scope"] == scope])
+        cm = np.array([[s["tn"], s["fp"]], [s["fn"], s["tp"]]])
+        ax.matshow(cm, cmap="Blues", alpha=0.85)
+        for (i, j), val in np.ndenumerate(cm):
+            color = "white" if val > cm.max() * 0.6 else "black"
             ax.text(j, i, str(val), va="center", ha="center", fontsize=18, fontweight="bold", color=color)
-
-    fig.colorbar(cax)
-    ax.set_xticks([0, 1])
-    ax.set_yticks([0, 1])
-    ax.set_xticklabels(["Clean (Legitimate)", "Attack / Threat"], fontsize=11)
-    ax.set_yticklabels(["Clean (Legitimate)", "Attack / Threat"], fontsize=11)
-    ax.set_xlabel("Predicted Verdict", fontsize=12, fontweight="bold", labelpad=10)
-    ax.set_ylabel("Ground Truth State", fontsize=12, fontweight="bold")
-    ax.set_title("QDS Threat Engine Confusion Matrix (100% Accuracy)", fontsize=13, fontweight="bold", pad=20)
+        ax.set_xticks([0, 1], ["Accepted", "Flagged"])
+        ax.set_yticks([0, 1], ["Clean", "Attack"])
+        ax.xaxis.set_ticks_position("bottom")
+        ax.set_xlabel("Verdict")
+        ax.set_ylabel("Ground truth")
+        ax.set_title(f"{title} (accuracy {s['accuracy']:.1%})", fontweight="bold")
     plt.tight_layout()
 
     out_path = os.path.join(FIG_DIR, "threat_confusion_matrix.png")
@@ -75,26 +73,27 @@ def plot_confusion_matrix():
 
 
 def plot_error_vs_noise():
-    """Plots verification error rate across varying channel decoherence rates."""
-    noise_levels = np.linspace(0.0, 0.25, 30)
-    shots = 1000
-    
-    clean_error = noise_levels * 100.0
-    attack_error = np.full_like(noise_levels, 50.0)
-    threshold = np.full_like(noise_levels, 5.0)
+    """Plots simulated error rates of clean and attacked channels against noise."""
+    noise_levels = np.linspace(0.0, 0.25, 11)
+    shots = 4000
+
+    def error(state, attack, noise):
+        counts = run_noisy_experiment(state, attack, float(noise), shots, state)
+        return 100.0 * counts.get("1", 0) / shots
 
     plt.figure(figsize=(8, 5))
-    plt.plot(noise_levels * 100, clean_error, "g-", label="Legitimate Channel Error ($p_{channel}$)", linewidth=2)
-    plt.plot(noise_levels * 100, attack_error, "r--", label="Adversarial Interception Error ($p_{attack} \\approx 50\\%$)", linewidth=2)
-    plt.plot(noise_levels * 100, threshold, "b-.", label="Verification Threshold $\\tau = 5\\%$", linewidth=2)
+    for label, state, attack, style in [
+        ("Clean channel (Z state)", "Z", None, "g-o"),
+        ("Bit flip on Z state", "Z", "bit_flip", "r-s"),
+        ("Bit flip on X state (undetectable)", "X", "bit_flip", "m--^"),
+    ]:
+        plt.plot(noise_levels * 100, [error(state, attack, n) for n in noise_levels], style, label=label)
+    plt.axhline(5.0, color="b", ls="-.", label="Verification threshold $\\tau$ = 5%")
 
-    plt.fill_between(noise_levels * 100, 0, threshold, color="green", alpha=0.15, label="Deterministic Acceptance Zone")
-    plt.fill_between(noise_levels * 100, threshold, 70, color="red", alpha=0.10, label="Rejection / Threat Alert Zone")
-
-    plt.title("Quantum Channel Decoherence vs. Detection Separation", fontsize=13, fontweight="bold")
-    plt.xlabel("Physical Channel Noise Rate (%)", fontsize=11)
+    plt.title("Simulated Error Rate vs. Channel Noise", fontsize=13, fontweight="bold")
+    plt.xlabel("Depolarizing Noise Parameter (%)", fontsize=11)
     plt.ylabel("Measurement Error Rate (%)", fontsize=11)
-    plt.ylim(0, 70)
+    plt.ylim(0, 105)
     plt.grid(True, ls="--", alpha=0.5)
     plt.legend(loc="center right", fontsize=10)
     plt.tight_layout()

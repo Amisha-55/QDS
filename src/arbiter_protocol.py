@@ -11,8 +11,9 @@ Security Mechanism:
     s_v: Recipient verification threshold (stricter, e.g. 0.12)
     s_a: Arbiter acceptance threshold (looser, e.g. 0.22)
   with channel_error < s_v < s_a < 0.50.
-- Guarantees information-theoretic non-repudiation:
-  Alice cannot generate a signature that Bob accepts but Charlie rejects.
+- The gap between the thresholds bounds the chance that Bob accepts a
+  signature that Charlie rejects. This is a simulation of that decision rule,
+  not a proof of information-theoretic non-repudiation.
 """
 
 import time
@@ -27,8 +28,8 @@ from trusted_keys import get_public_key
 
 class QDSArbiterProtocol:
     """
-    Simulates the 3-party dispute resolution protocol to guarantee
-    non-repudiation in Quantum Digital Signatures without ML.
+    Simulates 3-party dispute resolution for Quantum Digital Signatures
+    without ML.
     """
 
     def __init__(self, channel_noise: float = 0.02, safety_margin: float = 0.08):
@@ -61,7 +62,8 @@ class QDSArbiterProtocol:
         trusted_pub = get_public_key("Alice")
         result = verify_secure_packet(packet, trusted_pub, threshold=1.0 - self.s_v)
         
-        q_acc = result["qds_result"].get("accuracy", 1.0)
+        # A missing accuracy means nothing was verified, so treat it as full error.
+        q_acc = result["qds_result"].get("verification_accuracy", 0.0)
         bob_error = 1.0 - q_acc
         bob_decision = "ACCEPTED" if (result["classical_signature_valid"] and bob_error <= self.s_v) else "REJECTED"
 
@@ -85,10 +87,10 @@ class QDSArbiterProtocol:
 
         # Charlie independently verifies
         result = verify_secure_packet(packet, trusted_pub, threshold=1.0 - self.s_a)
-        q_acc = result["qds_result"].get("accuracy", 1.0)
+        q_acc = result["qds_result"].get("verification_accuracy", 0.0)
         charlie_error = 1.0 - q_acc
 
-        num_qubits = len(result["qds_result"].get("quantum_signature", {}).get("elements", [1] * 8))
+        num_qubits = result["qds_result"].get("quantum_bit_count", 0)
         repudiation_prob = self.calculate_repudiation_bound(num_qubits)
 
         # Charlie's decision rule:
@@ -140,4 +142,4 @@ if __name__ == "__main__":
     print(f"Charlie Ruling:   {sim['charlie_arbitration']['ruling']}")
     print(f"Verdict:          {sim['charlie_arbitration']['verdict_summary']}")
     print(f"Repudiation Prob: <= {sim['charlie_arbitration']['repudiation_probability_bound']:.2e}")
-    print(f"Non-Repudiation Status: {'[PROVABLY SECURE]' if sim['non_repudiation_guaranteed'] else '[DISPUTED]'}")
+    print(f"Dispute Outcome: {'[SIGNATURE UPHELD]' if sim['non_repudiation_guaranteed'] else '[DISPUTED]'}")

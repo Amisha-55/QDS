@@ -84,6 +84,7 @@ class MessagingService {
       'type': 'register',
       'user_id': userId,
       'role': role,
+      'client_secret': LocalStorage.instance.deviceSecret,
     });
   }
 
@@ -145,6 +146,28 @@ class MessagingService {
       dev.log('Gateway confirmed registration for ${data['user_id']}', name: 'MessagingService');
     } else if (type == 'error') {
       dev.log('Gateway returned error: ${data['error_code']} - ${data['message']}', name: 'MessagingService');
+      _failOldestPendingMessage();
+    }
+  }
+
+  /// The gateway answers each message in order with an ACK or an error, so an
+  /// error belongs to the oldest message still waiting for a reply.
+  void _failOldestPendingMessage() {
+    MessageModel? oldest;
+    for (final messages in _messagesByConversation.values) {
+      for (final message in messages) {
+        if (message.status == MessageDeliveryStatus.sending &&
+            (oldest == null || message.timestamp.isBefore(oldest.timestamp))) {
+          oldest = message;
+        }
+      }
+    }
+    if (oldest != null) {
+      _replaceMessage(
+        oldest.conversationId,
+        oldest.id,
+        oldest.copyWith(status: MessageDeliveryStatus.failed),
+      );
     }
   }
 

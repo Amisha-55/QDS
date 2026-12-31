@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:qds/core/models/user_model.dart';
 
 class LocalStorage {
@@ -10,6 +11,7 @@ class LocalStorage {
   static const String _setupKey = 'has_completed_setup';
   static const String _userRoleKey = 'user_role';
   static const String _displayNameKey = 'display_name';
+  static const String _deviceSecretKey = 'device_secret';
 
   final Map<String, dynamic> _cache = {};
   File? _file;
@@ -64,6 +66,22 @@ class LocalStorage {
   Future<void> setDisplayName(String name) async {
     _cache[_displayNameKey] = name;
     _save();
+  }
+
+  /// Random secret that binds this device to its identity on the gateway.
+  /// Created on first use and kept when the identity is reset.
+  String get deviceSecret {
+    final existing = _cache[_deviceSecretKey] as String?;
+    if (existing != null) return existing;
+
+    final random = Random.secure();
+    final secret = List.generate(
+      32,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    _cache[_deviceSecretKey] = secret;
+    _save();
+    return secret;
   }
 
   Future<void> saveIdentity({

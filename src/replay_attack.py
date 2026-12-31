@@ -1,3 +1,4 @@
+import threading
 from copy import deepcopy
 from datetime import datetime, timezone
 import uuid
@@ -17,6 +18,7 @@ from trusted_keys import register_public_key
 # ==================================================
 
 USED_SIGNATURES = set()
+_REGISTRY_LOCK = threading.Lock()
 
 
 def check_replay(signature_id):
@@ -38,10 +40,13 @@ def check_replay(signature_id):
             "Signature ID cannot be empty"
         )
 
-    if signature_id in USED_SIGNATURES:
-        return True
+    # The gateway verifies packets on worker threads
+    with _REGISTRY_LOCK:
 
-    USED_SIGNATURES.add(signature_id)
+        if signature_id in USED_SIGNATURES:
+            return True
+
+        USED_SIGNATURES.add(signature_id)
 
     return False
 

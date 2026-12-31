@@ -16,6 +16,9 @@ abstract final class ApiConstants {
     defaultValue: 8000,
   );
 
+  /// Longest message accepted by the gateway, in UTF-8 bytes.
+  static const int maxMessageBytes = 256;
+
   /// Optional runtime overrides.
   static String? customHost;
   static int? customPort;

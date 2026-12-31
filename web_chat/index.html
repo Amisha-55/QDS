@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>QDS Chat</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/nacl-fast.min.js" defer></script>
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <main id="setup" class="setup" hidden>
+    <form id="setup-form" class="setup-card">
+      <img src="icon.svg" alt="" width="48" height="48">
+      <h1>QDS Chat</h1>
+      <p id="setup-invite" class="notice" hidden></p>
+      <label for="setup-name">What should friends call you?</label>
+      <input id="setup-name" maxlength="40" autocomplete="nickname" required autofocus>
+      <button class="primary" type="submit">Start chatting</button>
+      <button class="link" type="button" id="restore">Restore from a backup file</button>
+      <p class="hint">No password needed. Your key and chats are saved in this browser only.</p>
+    </form>
+  </main>
+
+  <div id="app" class="app" hidden>
+    <aside class="sidebar">
+      <header class="me">
+        <div class="avatar" id="my-avatar"></div>
+        <div class="grow">
+          <strong id="my-name"></strong>
+          <span id="connection" class="connection" role="status"></span>
+        </div>
+        <button id="open-settings" class="icon-button" aria-label="Settings" title="Settings">⚙</button>
+      </header>
+      <p id="demo-note" class="notice demo-note" hidden>Demo mode: attacks can reach this chat.</p>
+      <button id="open-invite" class="primary invite">Invite a friend</button>
+      <nav id="contacts" aria-label="Chats"></nav>
+    </aside>
+
+    <section id="empty" class="empty">
+      <h2 id="empty-title"></h2>
+      <p id="empty-text"></p>
+    </section>
+
+    <section id="chat" class="chat" hidden>
+      <header class="chat-header">
+        <button id="back" class="icon-button back" aria-label="Back to chats">←</button>
+        <div class="avatar" id="chat-avatar"></div>
+        <strong id="chat-name" class="grow"></strong>
+        <button id="open-contact" class="icon-button" aria-label="Contact details" title="Contact details">ⓘ</button>
+      </header>
+      <ol id="messages" class="messages" aria-live="polite"></ol>
+      <form id="composer" class="composer">
+        <textarea id="draft" rows="1" placeholder="Type a message" aria-label="Message"></textarea>
+        <button class="primary" type="submit">Send</button>
+      </form>
+    </section>
+  </div>
+
+  <dialog id="dialog"><form method="dialog" id="dialog-body"></form></dialog>
+  <input id="backup-file" type="file" accept="application/json,.json" hidden>
+  <div id="toasts" class="toasts" role="alert"></div>
+</body>
+</html>

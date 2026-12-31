@@ -1,6 +1,6 @@
 # Quantum-Inspired Cyber Threat Detection for Digital Signature Security (QDS)
 
-A hybrid quantum-classical security prototype combining **Quantum Digital Signature (QDS) simulation** and **Ed25519 digital-signature authentication** with an asynchronous **FastAPI WebSocket Gateway**, a production **Flutter mobile application** (Sender X / Receiver Y), an external adversarial **Python Attack Console**, an interactive **Streamlit Research Dashboard**, and automated **empirical benchmark pipelines**.
+A hybrid quantum-classical security prototype combining **Quantum Digital Signature (QDS) simulation** and **Ed25519 digital-signature authentication** with an asynchronous **FastAPI WebSocket Gateway**, a **Flutter mobile application** (Sender X / Receiver Y), an external adversarial **Python Attack Console**, an interactive **Streamlit Research Dashboard**, and automated **empirical benchmark pipelines**.
 
 ---
 
@@ -19,7 +19,7 @@ The framework explores multi-layer cyber and quantum channel threat detection:
 4. **Three-Party Arbiter Dispute Resolution**: A Charlie non-repudiation arbitration protocol using dual-threshold adjudication to resolve Alice-Bob verification disputes.
 5. **Session Replay Protection**: In-memory nonce and signature-identifier tracking detect packet reuse across active sessions.
 6. **Network Gateway**: An asynchronous FastAPI/Uvicorn WebSocket service mediating full-duplex communication and dispatching payloads to the security engine.
-7. **Production Mobile Client**: A single-APK Flutter mobile application supporting both Sender (X) and Receiver (Y) roles with live cryptographic telemetry and security alerts.
+7. **Mobile Client**: A single-APK Flutter mobile application supporting both Sender (X) and Receiver (Y) roles with live cryptographic telemetry and security alerts.
 8. **Live Attack Console**: A standalone Python CLI simulating real-world cyber-attacks (forgery, impersonation, replay, and channel disturbance) directly against the network gateway.
 9. **Research Operations Dashboard**: A 6-tab Streamlit dashboard providing empirical benchmark visualization, state vector analysis, and attack simulations.
 
@@ -79,17 +79,18 @@ The framework explores multi-layer cyber and quantum channel threat detection:
 
 ## 3. Empirical Benchmark Evaluation Summary
 
-Measured across automated trials (`data/sih_benchmark_results.csv`):
+Produced by `python benchmarks/run_benchmarks.py` (5 trials per scenario, raw rows in `data/sih_benchmark_results.csv`):
 
-| Evaluation Metric | Measured Value | Standard Required | Verdict |
-| :--- | :--- | :--- | :--- |
-| **Overall Accuracy** | **100.00%** | $\ge 95\%$ | Optimal |
-| **True Positive Rate (Recall)** | **100.00%** | $\ge 95\%$ | Optimal |
-| **False Positive Rate (FPR)** | **0.00%** | $\le 2\%$ | Optimal |
-| **Precision** | **100.00%** | $\ge 95\%$ | Optimal |
-| **$F_1$ Score** | **1.0000** | $\ge 0.95$ | Optimal |
-| **Verification Complexity** | **$O(N)$ Linear** | Low latency | Optimal |
-| **Average Detection Latency** | **~6.5 ms (Channel) / ~900 ms (Full Packet)** | $< 3\text{ sec}$ | Real-time |
+| Metric | Full packets (35 trials) | Single qubit states (60 trials) |
+| :--- | :--- | :--- |
+| **Accuracy** | 100% | 75% |
+| **Detection rate (recall)** | 100% (30/30) | 66.7% (30/45) |
+| **False positive rate** | 0% (0/5) | 0% (0/15) |
+| **Average latency** | ~900 ms | ~4 ms |
+
+**Why single states miss attacks:** a Pauli operator does not change its own eigenstates, so a bit flip on an X state, a phase flip on a Z state and a bit-phase flip on a Y state leave no trace. Full packets use a random basis per bit, so some qubits always reveal the attack.
+
+These are small simulated samples, and clean packets are generated without channel noise. Verification time is linear in message length.
 
 ---
 
@@ -133,7 +134,11 @@ QDS/
 │   ├── main.py                 # Application entry point & lifecycle
 │   ├── websocket_manager.py    # Active participant connection registry
 │   ├── handlers.py             # Pipeline dispatch & key provisioning
-│   └── protocol.py             # Typed wire-protocol envelopes
+│   ├── protocol.py             # Typed wire-protocol envelopes
+│   ├── chat.py                 # Web chat relay
+│   └── chat_store.py           # Undelivered web chat messages (SQLite)
+│
+├── web_chat/                   # Browser chat client (no build step)
 │
 ├── attack_console/             # Live WebSocket adversarial CLI tool
 │   ├── __main__.py             # Executable module entry point
@@ -278,6 +283,45 @@ Output location: `mobile_app/build/app/outputs/flutter-apk/app-debug.apk`
 
 ---
 
+### Web Chat (Desktop Browser)
+
+A chat page for a few friends, served by the same gateway.
+
+```bash
+run_chat.bat
+# or: python -m uvicorn server.main:app --host 0.0.0.0 --port 8000
+```
+
+1. Open `http://localhost:8000/chat/` and enter a name.
+2. Click **Invite a friend** and send them the link. On the same network it works from their own computer (allow port 8000 through the firewall).
+3. When they open the link and add you, both of you see the chat.
+
+How it works:
+- **The browser is the database.** Your private key, contacts and chat history stay in your browser. Clearing its data deletes them, so download a backup from Settings.
+- **Invite links carry your public key**, so there is no user directory. Making a new link disables the old one.
+- **Each browser signs its own messages** and checks the signature of every message it receives. The relay cannot alter or forge them.
+- **The server keeps only undelivered messages** (`chat_data/chat.sqlite3`), for up to 30 days. IDs of accepted messages are kept as long, to stop replays.
+- **The quantum layer is a server-side simulation** over the first 64 bits of each message.
+
+**Attack demo.** Start the server with `run_chat_demo.bat` instead, open the chat as two people (for example a normal window and your own invite link in another browser) and send a message. Then, in a second terminal on the same computer:
+
+```bash
+python -m attack_console --web-chat                 # menu
+python -m attack_console --web-chat --attack all    # all four in a row
+```
+
+| Attack | What the receiver sees |
+|---|---|
+| Forgery, impersonation | Blocked: signature is not valid |
+| Replay | Blocked: repeat of a message already received |
+| Channel | The next message you send is marked Suspicious, quantum check failed |
+
+Demo mode lets the attack console bypass the relay's own checks, so never use it for a public deployment.
+
+Limits: messages are signed but not encrypted, so whoever runs the server or the network can read them. Messages sent by someone you have not added, or have removed, are ignored even though the sender sees "Delivered". The web chat is separate from the mobile app's X/Y conversation.
+
+---
+
 ### Mode 3: Live Adversarial Attack Demonstrations
 
 Execute live attacks using the external Python CLI console while the mobile app is active on the Receiver (Y) screen:
@@ -298,18 +342,18 @@ python -m attack_console --target ws://127.0.0.1:8000/ws --attack impersonation
 * **Flutter UI:** Classical verification against trusted key registry fails; logged in Security Center under **Threats**.
 
 #### 3. Nonce Replay Attack
-Resends a previously legitimate signed packet:
+Resends a previously legitimate signed packet. Against a gateway on another machine, forgery and replay reuse the latest packet the sender really sent, so send a message from the app first:
 ```bash
 python -m attack_console --target ws://127.0.0.1:8000/ws --attack replay
 ```
 * **Flutter UI:** First transmission succeeds; replayed transmission is flagged by the session replay detector (`Replay detected: True`).
 
 #### 4. Quantum Channel Manipulation
-Introduces depolarizing Pauli channel disturbance:
+Applies a Pauli bit flip to every qubit before measurement. Run this one on the gateway machine, because the disturbed packet is signed with the sender's key:
 ```bash
 python -m attack_console --target ws://127.0.0.1:8000/ws --attack channel
 ```
-* **Flutter UI:** Classical Ed25519 signature remains `Valid`, but quantum measurement accuracy falls below threshold (`~60%`). Status surfaces as `SUSPICIOUS` with detailed quantum state error metrics.
+* **Flutter UI:** Classical Ed25519 signature remains `Valid`, but quantum measurement accuracy falls below threshold (roughly a third, because only X-basis qubits survive a bit flip). Status surfaces as `SUSPICIOUS` with detailed quantum state error metrics.
 
 ---
 
@@ -348,7 +392,11 @@ flutter build apk --debug
 1. **Quantum Simulation:** Quantum circuits are simulated using Qiskit Aer statevectors and shot-based measurement models; physical quantum key distribution hardware or quantum repeaters are not used.
 2. **Replay Registry Scope:** The current replay detection registry operates in-memory for active gateway sessions. Enterprise deployment would require distributed persistent storage.
 3. **Key Distribution:** The trusted-key registry uses a prototype local mapping file (`keys/public_keys.json`) rather than a full hierarchical Public Key Infrastructure (PKI).
-4. **Local Network Demonstration:** The gateway is configured for local LAN evaluation and development; production deployment requires TLS termination (`wss://`) and firewall access controls.
+4. **Quantum Layer Adds No Authenticity:** The bases, bits and measurement counts travel inside the packet, and the verifier checks those reported values. Forgery resistance comes entirely from Ed25519. A real QDS protocol would keep the bases secret and have the receiver measure the qubits.
+5. **Server-Side Signing:** The gateway holds every private key and signs for the connected sender. An identity belongs to the first client that registers it (trust on first use) until the gateway restarts. If a device loses its stored secret, restart the gateway to release the identity.
+6. **Message Length:** Messages are limited to 256 UTF-8 bytes, because one circuit is simulated per bit. A full-length message takes roughly 10-15 seconds.
+7. **Open Event Feed:** `/security/events` exposes recent packets without authentication so the dashboard and attack console can read them.
+8. **Local Network Demonstration:** The gateway is configured for local LAN evaluation and development; production deployment requires TLS termination (`wss://`) and firewall access controls.
 
 ---
 

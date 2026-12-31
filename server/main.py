@@ -8,6 +8,7 @@ delegating all cryptographic operations to the existing research core (src/).
 
 import os
 import sys
+import asyncio
 import logging
 from typing import Any, Dict, Optional
 
@@ -18,8 +19,11 @@ if SRC_PATH not in sys.path:
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from server.chat import router as chat_router
+from server.chat_demo import router as chat_demo_router
 from server.websocket_manager import WebSocketManager
 from server.protocol import (
     TYPE_REGISTER,
@@ -33,12 +37,21 @@ from server.protocol import (
     ERR_NOT_REGISTERED,
     ERR_RECEIVER_OFFLINE,
     ERR_PROCESSING_FAILED,
+    ERR_AUTH_FAILED,
+    ERR_IDENTITY_MISMATCH,
+    ERR_MESSAGE_TOO_LONG,
+    MAX_MESSAGE_BYTES,
     create_error_message,
     create_registered_message,
     create_ack_message,
     now_utc_iso,
 )
-from server.handlers import process_message, process_raw_packet, ensure_user_keys
+from server.handlers import (
+    process_message,
+    process_raw_packet,
+    ensure_user_keys,
+    is_valid_user_id,
+)
 
 # Setup logging
 logging.basicConfig(
@@ -121,7 +134,7 @@ class VerifyRequest(BaseModel):
 
 
 @app.post("/security/verify", tags=["Security"])
-async def verify_packet_endpoint(req: VerifyRequest) -> Dict[str, Any]:
+def verify_packet_endpoint(req: VerifyRequest) -> Dict[str, Any]:
     """
     REST endpoint to verify a pre-constructed or intercepted packet
     using the existing research security pipeline.
@@ -158,7 +171,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         while True:
             try:
                 data = await websocket.receive_json()
-            except Exception:
+            except (ValueError, KeyError):
+                # Malformed JSON or a binary frame; disconnects are handled below
                 logger.warning("Received invalid or non-JSON frame from client.")
                 await websocket.send_json(
                     create_error_message(ERR_INVALID_JSON, "Payload must be a valid JSON object.")
@@ -200,8 +214,34 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     )
                     continue
 
+                if not is_valid_user_id(user_id):
+                    await websocket.send_json(
+                        create_error_message(
+                            ERR_INVALID_FIELD,
+                            "'user_id' may only contain letters, digits, '_' and '-' (max 64).",
+                        )
+                    )
+                    continue
+
+                client_secret = data.get("client_secret")
+                if not client_secret or not isinstance(client_secret, str):
+                    await websocket.send_json(
+                        create_error_message(ERR_MISSING_FIELD, "'client_secret' is required for registration.")
+                    )
+                    continue
+
+                if not manager.claim_identity(user_id, client_secret):
+                    logger.warning("Rejected registration for '%s': identity already claimed", user_id)
+                    await websocket.send_json(
+                        create_error_message(
+                            ERR_AUTH_FAILED,
+                            f"Identity '{user_id}' is already claimed by another client.",
+                        )
+                    )
+                    continue
+
                 # Pre-generate / verify keys for the participant
-                ensure_user_keys(user_id)
+                await asyncio.to_thread(ensure_user_keys, user_id)
 
                 await manager.register(websocket, user_id=user_id, role=role)
                 await websocket.send_json(create_registered_message(user_id=user_id, role=role))
@@ -211,13 +251,24 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             # 2. Standard Message (Flutter X -> QDS Core -> Flutter Y)
             # --------------------------------------------------------
             elif msg_type == TYPE_MESSAGE:
-                sender_id = data.get("sender_id") or manager.get_user_id(websocket)
+                # The gateway signs on behalf of the sender, so the sender must be
+                # the identity this connection registered.
+                sender_id = manager.get_user_id(websocket)
                 receiver_id = data.get("receiver_id")
                 message_text = data.get("message")
 
                 if not sender_id:
                     await websocket.send_json(
                         create_error_message(ERR_NOT_REGISTERED, "Sender is not registered.")
+                    )
+                    continue
+
+                if data.get("sender_id") not in (None, sender_id):
+                    await websocket.send_json(
+                        create_error_message(
+                            ERR_IDENTITY_MISMATCH,
+                            f"This connection is registered as '{sender_id}' and cannot send as another user.",
+                        )
                     )
                     continue
 
@@ -233,9 +284,20 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     )
                     continue
 
+                if len(message_text.encode("utf-8", "surrogatepass")) > MAX_MESSAGE_BYTES:
+                    await websocket.send_json(
+                        create_error_message(
+                            ERR_MESSAGE_TOO_LONG,
+                            f"Message exceeds the {MAX_MESSAGE_BYTES}-byte limit.",
+                        )
+                    )
+                    continue
+
                 # Execute existing research security pipeline
                 try:
-                    envelope = process_message(
+                    # Simulation is CPU-heavy: keep it off the event loop
+                    envelope = await asyncio.to_thread(
+                        process_message,
                         sender_id=sender_id,
                         receiver_id=receiver_id,
                         message=message_text,
@@ -299,7 +361,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
                 # Verify raw packet via existing research pipeline
                 try:
-                    envelope = process_raw_packet(
+                    envelope = await asyncio.to_thread(
+                        process_raw_packet,
                         sender_id=sender_id,
                         receiver_id=receiver_id,
                         packet=raw_packet,
@@ -350,6 +413,19 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     except Exception as exc:
         logger.error("Unexpected WebSocket handler error: %s", exc, exc_info=True)
         await manager.disconnect(websocket)
+
+
+# ------------------------------------------------------------
+# Web chat (relay and static page)
+# ------------------------------------------------------------
+
+app.include_router(chat_router)
+app.include_router(chat_demo_router)
+app.mount(
+    "/chat",
+    StaticFiles(directory=os.path.join(os.path.dirname(__file__), "..", "web_chat"), html=True),
+    name="web_chat",
+)
 
 
 # ------------------------------------------------------------

@@ -8,6 +8,7 @@ Usage:
   python -m attack_console
   python -m attack_console --target ws://127.0.0.1:8000/ws --attack replay
   python -m attack_console --host <LAPTOP_IP> --port 8000 --attack all
+  python -m attack_console --web-chat --attack all
 """
 
 import os
@@ -25,6 +26,7 @@ for p in [ROOT_PATH, SRC_PATH]:
 from server.handlers import ensure_user_keys
 from replay_attack import build_replay_packet
 from attack_console.client import GatewayClient
+from attack_console.web_chat import DEFAULT_FAKE_TEXT, WebChatAttacker
 from attack_console.attacks.forgery import prepare_forgery_packet
 from attack_console.attacks.impersonation import prepare_impersonation_packet
 from attack_console.attacks.replay import prepare_replay_packet
@@ -77,6 +79,33 @@ def display_attack_result(attack_name: str, response: Dict[str, Any]) -> None:
     print("=====================================\n")
 
 
+def get_target_packet(
+    client: GatewayClient,
+    sender_id: str,
+    message: str,
+) -> Tuple[Dict[str, Any], bool]:
+    """
+    Get a genuine packet signed by the victim.
+
+    On the gateway's machine it is signed with the shared keys folder. Against a
+    remote gateway those keys are not available, so the latest packet the victim
+    sent is captured instead.
+
+    Returns (packet, already_delivered).
+    """
+    if client.shares_local_keys:
+        packet, _ = get_legitimate_baseline(sender_id, message)
+        return packet, False
+
+    print(f"Remote gateway: capturing the latest packet sent by '{sender_id}'...")
+    packet = client.capture_packet(sender_id)
+    if packet is None:
+        raise RuntimeError(
+            f"No accepted packet from '{sender_id}' to capture. Send one from the app, then retry."
+        )
+    return packet, True
+
+
 def get_legitimate_baseline(
     sender_id: str,
     message: str,
@@ -101,10 +130,10 @@ def execute_forgery_attack(
     print("Connected to QDS Gateway")
     print("Attack selected: Forgery Attack")
     print("Preparing legitimate baseline packet...")
-    legit_packet, _ = get_legitimate_baseline(sender_id, message)
+    legit_packet, _ = get_target_packet(client, sender_id, message)
 
     print("Tampering with message payload (simulate_forgery)...")
-    forged_packet = prepare_forgery_packet(legit_packet, forged_message=f"FORGED-{message}")
+    forged_packet = prepare_forgery_packet(legit_packet, forged_message=f"FORGED-{legit_packet['payload']['message']}")
 
     print("Packet prepared. Dispatching forged packet to gateway...")
     response = client.dispatch_packet(
@@ -156,15 +185,18 @@ def execute_replay_attack(
     """
     print("Connected to QDS Gateway")
     print("Attack selected: Replay Attack")
-    print("Step 1: Generating and dispatching legitimate original packet...")
-    legit_packet, _ = get_legitimate_baseline(sender_id, message)
+    print("Step 1: Obtaining a legitimate original packet...")
+    legit_packet, already_delivered = get_target_packet(client, sender_id, message)
 
-    resp_orig = client.dispatch_packet(
-        sender_id=sender_id,
-        receiver_id=receiver_id,
-        packet=legit_packet,
-    )
-    print("Step 1 Response (Original):", resp_orig.get("details", {}).get("final_decision", "ACCEPTED"))
+    if already_delivered:
+        print("Step 1: Original was already accepted by the gateway.")
+    else:
+        resp_orig = client.dispatch_packet(
+            sender_id=sender_id,
+            receiver_id=receiver_id,
+            packet=legit_packet,
+        )
+        print("Step 1 Response (Original):", resp_orig.get("details", {}).get("final_decision", "UNKNOWN"))
 
     print("Step 2: Replaying identical packet with repeated signature_id (simulate_replay)...")
     replayed_packet = prepare_replay_packet(legit_packet)
@@ -190,10 +222,15 @@ def execute_channel_manipulation_attack(
     """Execute Channel Manipulation Attack: Pauli bit-flip across quantum teleportation elements."""
     print("Connected to QDS Gateway")
     print(f"Attack selected: Channel Manipulation ({attack_type})")
+    if not client.shares_local_keys:
+        raise RuntimeError(
+            "Channel manipulation disturbs qubits before the sender signs, so it needs the "
+            "sender's key. Run it on the gateway machine with --host 127.0.0.1."
+        )
     print("Preparing legitimate baseline packet...")
     legit_packet, private_key = get_legitimate_baseline(sender_id, message)
 
-    print(f"Simulating Pauli {attack_type} across quantum states (channel_manipulation.run_experiment)...")
+    print(f"Simulating Pauli {attack_type} across quantum states (channel_manipulation.manipulate_packet)...")
     manipulated_packet = prepare_channel_manipulated_packet(
         legitimate_packet=legit_packet,
         private_key=private_key,
@@ -227,14 +264,17 @@ def run_interactive_menu(client: GatewayClient) -> None:
             print("\nExiting attack console.")
             break
 
-        if choice == "1":
-            execute_forgery_attack(client)
-        elif choice == "2":
-            execute_impersonation_attack(client)
-        elif choice == "3":
-            execute_replay_attack(client)
-        elif choice == "4":
-            execute_channel_manipulation_attack(client)
+        attacks = {
+            "1": execute_forgery_attack,
+            "2": execute_impersonation_attack,
+            "3": execute_replay_attack,
+            "4": execute_channel_manipulation_attack,
+        }
+        if choice in attacks:
+            try:
+                attacks[choice](client)
+            except (RuntimeError, OSError) as exc:
+                print(f"Attack could not run: {exc}")
         elif choice == "5":
             print("Exiting attack console.")
             break
@@ -293,7 +333,25 @@ def main() -> None:
         help="Receiver identifier (default: Y)",
     )
 
+    parser.add_argument(
+        "--web-chat",
+        action="store_true",
+        help="Attack the web chat instead (server must be started with run_chat_demo.bat)",
+    )
+
     args = parser.parse_args()
+
+    if args.web_chat:
+        # Chat text may contain emoji the terminal's encoding lacks
+        sys.stdout.reconfigure(errors="replace")
+        fake_text = DEFAULT_FAKE_TEXT if args.message == DEFAULT_MESSAGE else args.message
+        attacker = WebChatAttacker(f"http://{args.host}:{args.port}", fake_text)
+        if not args.attack:
+            attacker.menu()
+            return
+        names = list(attacker.attacks) if args.attack == "all" else [args.attack]
+        results = [attacker.run(name) for name in names]
+        sys.exit(0 if all(results) else 1)
 
     # Determine target WebSocket URL
     target_url = args.target or os.getenv("QDS_GATEWAY_WS") or f"ws://{args.host}:{args.port}/ws"
@@ -301,14 +359,22 @@ def main() -> None:
 
     if args.attack:
         display_banner(target_url)
-        if args.attack == "forgery" or args.attack == "all":
-            execute_forgery_attack(client, args.sender, args.receiver, args.message)
-        if args.attack == "impersonation" or args.attack == "all":
-            execute_impersonation_attack(client, args.sender, args.receiver, args.message)
-        if args.attack == "replay" or args.attack == "all":
-            execute_replay_attack(client, args.sender, args.receiver, args.message)
-        if args.attack == "channel" or args.attack == "all":
-            execute_channel_manipulation_attack(client, args.sender, args.receiver, args.message)
+        attacks = {
+            "forgery": execute_forgery_attack,
+            "impersonation": execute_impersonation_attack,
+            "replay": execute_replay_attack,
+            "channel": execute_channel_manipulation_attack,
+        }
+        selected = list(attacks) if args.attack == "all" else [args.attack]
+        failed = False
+        for name in selected:
+            try:
+                attacks[name](client, args.sender, args.receiver, args.message)
+            except (RuntimeError, OSError) as exc:
+                failed = True
+                print(f"Attack '{name}' could not run: {exc}")
+        if failed:
+            sys.exit(1)
     else:
         run_interactive_menu(client)
 
