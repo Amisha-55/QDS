@@ -1,0 +1,92 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f8fafc; --surface: #fff; --raised: #f1f5f9; --border: #e2e8f0;
+  --text: #0f172a; --muted: #475569;
+  --primary: #1e40af; --on-primary: #fff; --mine: #dbeafe;
+  --good: #047857; --bad: #b91c1c; --bad-bg: #fef2f2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0f19; --surface: #111827; --raised: #1e293b; --border: #334155;
+    --text: #f8fafc; --muted: #94a3b8;
+    --primary: #2563eb; --on-primary: #fff; --mine: #1e3a8a;
+    --good: #34d399; --bad: #f87171; --bad-bg: #2c1518;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+button, input, textarea { font: inherit; color: inherit; }
+button { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 9px 16px; cursor: pointer; }
+button:hover { background: var(--raised); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; }
+.primary:hover { background: var(--primary); filter: brightness(1.12); }
+.link { border: 0; background: none; color: var(--muted); text-decoration: underline; }
+.danger { color: var(--bad); }
+.icon-button { border: 0; background: none; padding: 4px 9px; font-size: 19px; color: var(--muted); }
+input, textarea { width: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 10px 12px; }
+.grow { flex: 1; min-width: 0; }
+.hint { color: var(--muted); font-size: 13px; margin: 0; }
+.notice { background: var(--mine); border-radius: 10px; padding: 10px 12px; margin: 0; }
+.avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 600; }
+
+.setup { min-height: 100%; display: grid; place-items: center; padding: 20px; }
+.setup-card { width: min(400px, 100%); display: grid; gap: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 30px; }
+.setup-card h1 { margin: 0; font-size: 26px; }
+
+.app { height: 100dvh; display: grid; grid-template-columns: 320px minmax(0, 1fr); }
+.sidebar { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--border); }
+.me, .chat-header { display: flex; align-items: center; gap: 12px; height: 66px; padding: 0 14px; border-bottom: 1px solid var(--border); }
+.me strong, .chat-header strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connection { font-size: 13px; color: var(--muted); }
+.connection.online { color: var(--good); }
+.invite { margin: 14px; }
+.demo-note { margin: 14px 14px 0; font-size: 13px; }
+#contacts { overflow-y: auto; flex: 1; padding: 0 8px 8px; }
+.contact { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; text-align: left; padding: 10px; }
+.contact.active { background: var(--raised); }
+.contact strong, .contact .preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contact .preview { color: var(--muted); font-size: 13px; }
+.contact .side { text-align: right; font-size: 12px; color: var(--muted); }
+.badge { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--primary); color: var(--on-primary); text-align: center; font-weight: 600; }
+
+.empty { display: grid; place-content: center; text-align: center; padding: 24px; color: var(--muted); }
+.empty h2 { margin: 0 0 6px; color: var(--text); font-size: 20px; }
+.empty p { margin: 0; max-width: 42ch; }
+
+.chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.chat-header { background: var(--surface); }
+.back { display: none; }
+.messages { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 20px clamp(14px, 5vw, 60px); display: flex; flex-direction: column; gap: 6px; }
+.day { align-self: center; color: var(--muted); font-size: 12px; margin: 10px 0; }
+.message { max-width: min(75%, 620px); align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-radius: 14px 14px 14px 4px; padding: 8px 12px; }
+.message.mine { align-self: flex-end; background: var(--mine); border-color: transparent; border-radius: 14px 14px 4px 14px; }
+.message.threat { background: var(--bad-bg); border-color: var(--bad); }
+.message p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.meta { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.meta button { border: 0; background: none; padding: 0; font-size: 12px; color: var(--good); }
+.meta button.bad { color: var(--bad); }
+.composer { display: flex; align-items: flex-end; gap: 10px; padding: 12px 14px; background: var(--surface); border-top: 1px solid var(--border); }
+.composer textarea { resize: none; max-height: 150px; }
+
+dialog { width: min(460px, calc(100vw - 32px)); border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--text); padding: 24px; }
+dialog::backdrop { background: rgb(2 6 23 / .55); }
+#dialog-body { display: grid; gap: 14px; }
+#dialog-body h2 { margin: 0; font-size: 20px; }
+#dialog-body p { margin: 0; }
+#dialog-body dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+#dialog-body dt { color: var(--muted); }
+#dialog-body dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.code { font-family: Consolas, monospace; letter-spacing: .04em; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.toasts { position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 10; }
+.toast { background: var(--text); color: var(--bg); border-radius: 10px; padding: 10px 16px; max-width: 90vw; }
+
+@media (max-width: 720px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .app.chatting .sidebar, .app:not(.chatting) .chat, .empty { display: none; }
+  .back { display: block; }
+}

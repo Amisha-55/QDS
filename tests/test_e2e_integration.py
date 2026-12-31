@@ -46,6 +46,7 @@ from attack_console.attacks.channel_manipulation import prepare_channel_manipula
 def reset_state():
     """Reset replay registry before and after every test."""
     reset_replay_registry()
+    manager._secret_hashes.clear()
     yield
     reset_replay_registry()
 
@@ -55,14 +56,14 @@ def test_two_clients_simultaneous_connection():
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws_x, client.websocket_connect("/ws") as ws_y:
             # Register X
-            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             reg_x = ws_x.receive_json()
             assert reg_x["type"] == TYPE_REGISTERED
             assert reg_x["user_id"] == "X"
             assert reg_x["role"] == "sender"
 
             # Register Y
-            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver"})
+            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver", "client_secret": "Y-secret"})
             reg_y = ws_y.receive_json()
             assert reg_y["type"] == TYPE_REGISTERED
             assert reg_y["user_id"] == "Y"
@@ -80,9 +81,9 @@ def test_end_to_end_normal_message_x_to_y():
     """Verify X -> Gateway -> Research Core -> Y with ACK."""
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws_x, client.websocket_connect("/ws") as ws_y:
-            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             _ = ws_x.receive_json()
-            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver"})
+            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver", "client_secret": "Y-secret"})
             _ = ws_y.receive_json()
 
             # X sends message
@@ -119,9 +120,9 @@ def test_end_to_end_reverse_message_y_to_x():
     """Verify Y -> Gateway -> Research Core -> X with ACK (role-independent)."""
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws_x, client.websocket_connect("/ws") as ws_y:
-            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             _ = ws_x.receive_json()
-            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver"})
+            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver", "client_secret": "Y-secret"})
             _ = ws_y.receive_json()
 
             # Y sends message to X
@@ -155,9 +156,9 @@ def test_end_to_end_burst_message_ordering():
     """Verify rapid consecutive messages arrive in exact sequence without duplication."""
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws_x, client.websocket_connect("/ws") as ws_y:
-            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             _ = ws_x.receive_json()
-            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver"})
+            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver", "client_secret": "Y-secret"})
             _ = ws_y.receive_json()
 
             messages = [f"Burst Message #{i}" for i in range(1, 4)]
@@ -184,9 +185,9 @@ def test_end_to_end_forgery_attack():
     """Verify attack packet with modified payload is flagged as FORGERY_OR_IMPERSONATION."""
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws_x, client.websocket_connect("/ws") as ws_y:
-            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             _ = ws_x.receive_json()
-            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver"})
+            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver", "client_secret": "Y-secret"})
             _ = ws_y.receive_json()
 
             # Generate base legitimate packet
@@ -216,9 +217,9 @@ def test_end_to_end_impersonation_attack():
     """Verify packet forged under unauthorized identity is flagged as FORGERY_OR_IMPERSONATION."""
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws_x, client.websocket_connect("/ws") as ws_y:
-            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             _ = ws_x.receive_json()
-            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver"})
+            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver", "client_secret": "Y-secret"})
             _ = ws_y.receive_json()
 
             # Attacker signs a packet claiming to be X
@@ -242,9 +243,9 @@ def test_end_to_end_replay_attack():
     """Verify replayed packet triggers replay detector."""
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws_x, client.websocket_connect("/ws") as ws_y:
-            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             _ = ws_x.receive_json()
-            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver"})
+            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver", "client_secret": "Y-secret"})
             _ = ws_y.receive_json()
 
             # 1. Send legitimate message
@@ -279,9 +280,9 @@ def test_end_to_end_channel_manipulation_attack():
     """Verify quantum state manipulation degrades QDS fidelity while classical signature is intact."""
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws_x, client.websocket_connect("/ws") as ws_y:
-            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws_x.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             _ = ws_x.receive_json()
-            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver"})
+            ws_y.send_json({"type": TYPE_REGISTER, "user_id": "Y", "role": "receiver", "client_secret": "Y-secret"})
             _ = ws_y.receive_json()
 
             priv_key, _ = ensure_user_keys("X")
@@ -311,13 +312,13 @@ def test_client_reconnection_and_session_cleanup():
     """Verify re-registering on a new socket cleans up the previous connection cleanly."""
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws1:
-            ws1.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+            ws1.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
             _ = ws1.receive_json()
             assert manager.is_connected("X")
 
             # Second connection takes over identity
             with client.websocket_connect("/ws") as ws2:
-                ws2.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender"})
+                ws2.send_json({"type": TYPE_REGISTER, "user_id": "X", "role": "sender", "client_secret": "X-secret"})
                 res2 = ws2.receive_json()
                 assert res2["status"] == "success"
                 assert manager.is_connected("X")

@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qds/app/theme.dart';
+import 'package:qds/core/constants/api_constants.dart';
 import 'package:qds/core/constants/app_constants.dart';
 
 /// Message composer widget providing multiline text input and send action.
@@ -100,6 +103,14 @@ class _MessageInputState extends State<MessageInput> {
                   enabled: widget.isEnabled,
                   minLines: 1,
                   maxLines: 5,
+                  inputFormatters: [
+                    TextInputFormatter.withFunction(
+                      (oldValue, newValue) =>
+                          utf8.encode(newValue.text).length <= ApiConstants.maxMessageBytes
+                              ? newValue
+                              : oldValue,
+                    ),
+                  ],
                   keyboardType: TextInputType.multiline,
                   textCapitalization: TextCapitalization.sentences,
                   style: AppTypography.bodyMedium.copyWith(

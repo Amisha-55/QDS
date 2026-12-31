@@ -5,5 +5,8 @@ numpy
 fastapi
 uvicorn[standard]
 websockets
+streamlit
+pandas
+matplotlib
 pytest
 httpx

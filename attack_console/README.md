@@ -45,6 +45,10 @@ python -m attack_console --attack channel
 python -m attack_console --attack all
 ```
 
+### Attacking a gateway on another machine
+
+The console never has the remote sender's key. Forgery and replay capture the latest accepted packet from the gateway's `/security/events` feed, so send a message from the app first. Impersonation needs no setup. The channel attack only runs on the gateway machine.
+
 ---
 
 ## 3. How to Select an Attack
@@ -88,8 +92,9 @@ The attack console does not duplicate security algorithms. It directly invokes t
    - The gateway's `check_replay()` flags the repeated UUID $\rightarrow$ classified as `REPLAY`.
 
 4. **Channel Manipulation** (`src/channel_manipulation.py`):
-   - Invokes `run_experiment(basis, attack="bit_flip")` on the quantum teleportation circuit.
-   - Measures Pauli eigenstates under simulated bit-flip perturbation, dropping verification accuracy to 0.0.
+   - Invokes `manipulate_packet(packet, private_key, attack="bit_flip")`, which re-measures every qubit after a bit flip.
+   - X-basis qubits are unaffected, so verification accuracy drops to roughly 33%.
+   - Needs the sender's key, so it must run on the gateway machine.
    - Classical Ed25519 signature remains valid, but quantum integrity fails $\rightarrow$ classified as `CHANNEL_ATTACK`.
 
 ---
@@ -108,8 +113,8 @@ Detected Type:             REPLAY
 Classical Signature Valid: True
 QDS Verification Valid:    True
 Replay Detected:           True
-Verification Accuracy:     0.9900
-Error Rate:                0.0100
+Verification Accuracy:     1.0000
+Error Rate:                0.0000
 Quantum Shots Measured:    8000
 =====================================
 ```

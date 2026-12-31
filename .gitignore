@@ -52,5 +52,8 @@ Thumbs.db
 *.bak
 *.log
 
+# Undelivered web chat messages
+chat_data/
+
 # Generated project data & results
 results/

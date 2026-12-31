@@ -67,3 +67,23 @@ def test_channel_bit_flip_detection(suite):
     assert res["final_decision"] == "REJECT"
     assert res["detected"] is True
     assert res["error_rate"] > 0.05
+
+
+def test_unmodified_packet_is_not_reported_as_forgery(suite):
+    """The forgery detector must depend on the packet, not always say 'detected'."""
+    res = suite.run_forgery_attack("SAME_MSG", "SAME_MSG")
+    assert res["detected"] is False
+
+
+def test_single_state_channel_blind_spot(suite):
+    """A bit flip does not change an X eigenstate, so it cannot be seen there."""
+    assert suite.run_channel_manipulation("X", "bit_flip", 0.02)["detected"] is False
+    assert suite.run_channel_manipulation("X", None, 0.02)["detected"] is False
+
+
+@pytest.mark.parametrize("attack", ["bit_flip", "phase_flip", "bit_phase_flip"])
+def test_packet_channel_attack_detected(suite, attack):
+    """Random bases across a packet expose every Pauli attack."""
+    res = suite.run_packet_channel_attack("MSG", attack)
+    assert res["classical_valid"] is True
+    assert res["detected"] is True

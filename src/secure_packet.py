@@ -27,17 +27,8 @@ def create_secure_packet(
     message,
     private_key,
     signer_id,
-    max_bits=None  # Step 1: Remove the hardcoded 8
+    max_bits=None
 ):
-    
-    # ... (keep your existing error checks here) ...
-
-    # Step 2: Dynamically calculate the exact number of bits required
-    # 1 character = 1 byte = 8 bits
-    if max_bits is None:
-        max_bits = len(message) * 8 
-
-  
     """
     Create a secure packet containing:
 
@@ -51,6 +42,9 @@ def create_secure_packet(
 
     Ed25519 provides classical authenticity and protects
     the complete payload, including the quantum signature.
+
+    Every bit of the UTF-8 encoded message is signed unless
+    max_bits limits it.
     """
 
 

@@ -28,7 +28,7 @@ from qds_verify import verify_signature
 from noisy_channel import run_noisy_experiment
 from multi_state_detector import run_multi_state_test
 from threat_detector import detect_threat, calculate_error_rate
-from config import SHOTS, NOISE_PROBABILITY, NOISE_THRESHOLDS
+from config import SHOTS, NOISE_PROBABILITY, SINGLE_STATE_THRESHOLDS, THRESHOLD
 from forgery_attack import simulate_forgery
 from impersonation_attack import simulate_impersonation
 from replay_attack import (
@@ -114,12 +114,13 @@ def verify_packet(packet, public_key, threshold=DEFAULT_THRESHOLD):
       3. Replay check
     Returns a result dict.
     """
-    result = verify_secure_packet(packet, public_key)
+    result = verify_secure_packet(packet, public_key, threshold=threshold)
 
-    # Replay check
+    # Replay check. Only authentic packets may consume a signature ID, otherwise
+    # a forged copy could burn the ID and block the genuine message.
     sig_id = packet.get("payload", {}).get("signature_id", "")
     replay = False
-    if sig_id:
+    if sig_id and result["final_decision"] == "TRUSTED":
         replay = check_replay(sig_id)
 
     result["replay_detected"] = replay
@@ -138,15 +139,15 @@ def verify_packet(packet, public_key, threshold=DEFAULT_THRESHOLD):
 # ============================================================
 
 
-def simulate_channel_attack(state, noise_probability, shots):
+def simulate_channel_attack(state, noise_probability, shots, attack="bit_flip"):
     """
     Run a noisy-channel quantum experiment with an explicit
-    Pauli attack (bit_flip) to simulate a channel-level attack.
+    Pauli attack (bit_flip by default) to simulate a channel-level attack.
     Returns measurement counts.
     """
     counts = run_noisy_experiment(
         state=state,
-        attack="bit_flip",
+        attack=attack,
         noise_probability=noise_probability,
         shots=shots,
         measurement_basis=state,
@@ -357,8 +358,8 @@ def run_single_experiment(
         p1 = one_count / total if total > 0 else 0.0
 
         # Use the noise-aware threshold from config if available
-        noise_threshold = NOISE_THRESHOLDS.get(
-            noise_probability, 0.0186
+        noise_threshold = SINGLE_STATE_THRESHOLDS.get(
+            noise_probability, THRESHOLD
         )
         error_rate = p1  # deviation from ideal |0> outcome
         detected = error_rate > noise_threshold

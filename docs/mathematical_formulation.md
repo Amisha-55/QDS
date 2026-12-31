@@ -1,10 +1,12 @@
 # Mathematical & Theoretical Security Formulation
 
 ## 1. Introduction & Security Paradigm
-In post-quantum cryptography, computational hardness assumptions (e.g., discrete logarithm, integer factorization) are vulnerable to polynomial-time quantum algorithms like Shor's Algorithm. **Quantum Digital Signatures (QDS)** provide **Information-Theoretic Security (ITS)** rooted in the fundamental laws of quantum physics:
+In post-quantum cryptography, computational hardness assumptions (e.g., discrete logarithm, integer factorization) are vulnerable to polynomial-time quantum algorithms like Shor's Algorithm. Ideal **Quantum Digital Signature (QDS)** protocols aim for **Information-Theoretic Security (ITS)** based on quantum physics:
 - **No-Cloning Theorem**: Unknown quantum states cannot be cloned with unit fidelity ($\mathcal{F} < 1$).
 - **Heisenberg Uncertainty Principle**: Measurement in non-commuting mutually unbiased bases (MUBs) creates unavoidable disturbance.
 - **Quantum Teleportation**: Exact state transmission via EPR entanglement and classical feed-forward correction.
+
+> **Scope:** the bounds below describe an idealised protocol in which the signing bases stay secret and the receiver measures the qubits. This prototype simulates the circuits and sends the bases and counts inside the packet, so it does **not** inherit these guarantees. Its forgery resistance comes from Ed25519.
 
 ---
 
@@ -35,7 +37,7 @@ $$\mathcal{F} = \langle\psi| U_{\text{corr}} \rho_2 U_{\text{corr}}^\dagger |\ps
 
 ---
 
-## 3. Information-Theoretic Forgery Bound
+## 3. Idealised Forgery Bound
 
 Let $N$ denote the number of signature qubits. Each bit is encoded into one of three mutually unbiased bases (MUBs):
 $$\mathcal{B}_Z = \{|0\rangle, |1\rangle\}, \quad \mathcal{B}_X = \{|+\rangle, |-\rangle\}, \quad \mathcal{B}_Y = \{|+i\rangle, |-i\rangle\}$$
@@ -51,16 +53,18 @@ An eavesdropper or forging recipient (Eve/Bob) possesses zero information regard
 
 Thus, the minimum expected error rate introduced by an unauthorized observer is:
 $$\mathbb{E}[e_{\text{attack}}] = \frac{1}{3}(0) + \frac{2}{3}\left(\frac{1}{2}\right) = \frac{1}{3} \approx 33.33\%$$
-Under an active intercept-resend attack across all bases, the average error rate escalates to $\approx 50\%$.
+The error is 50% only on qubits measured in a mismatched basis.
 
-### 3.2 Hoeffding Inequality for Forgery Probability
-Under the verification threshold $\tau$ with physical channel error $p_{\text{channel}} < \tau$, let $X_i \in \{0, 1\}$ be the independent error indicator for qubit $i$.
-By Hoeffding's Inequality:
-$$P\left( \frac{1}{N} \sum_{i=1}^N X_i \ge \tau \right) \le \exp\left( -2 N (\tau - p_{\text{channel}})^2 \right)$$
+### 3.2 Hoeffding Bounds
+Let $X_i \in \{0, 1\}$ be the independent error indicator for qubit $i$, and $\tau$ the verification threshold.
 
-Hence, the probability of an unauthorized signature passing verification decays exponentially:
-$$P_{\text{forgery}} \le \exp\left( -2 N \Delta^2 \right) = 2^{-\alpha N}$$
-where $\Delta = \tau - p_{\text{channel}}$ is the calibrated security margin.
+**Forgery.** A basis-guessing forger has expected error $e_{\text{attack}} = 1/3$ and passes only if the observed error stays below $\tau < e_{\text{attack}}$:
+$$P_{\text{forgery}} = P\left( \frac{1}{N} \sum_{i=1}^N X_i \le \tau \right) \le \exp\left( -2 N (e_{\text{attack}} - \tau)^2 \right)$$
+
+**False rejection.** An honest signature with channel error $p_{\text{channel}} < \tau$ is rejected with probability:
+$$P_{\text{reject}} \le \exp\left( -2 N (\tau - p_{\text{channel}})^2 \right)$$
+
+Both decay exponentially in $N$, but short signatures give weak bounds: for $\tau = 0.15$, $N = 8$ gives $P_{\text{forgery}} \le 0.58$ and $N = 128$ gives $P_{\text{forgery}} \le 1.8 \times 10^{-4}$.
 
 ---
 
@@ -78,11 +82,13 @@ $$\Lambda = \ln \left( \frac{P(k \mid \mathcal{H}_1)}{P(k \mid \mathcal{H}_0)} \
 
 ### Decision Boundary:
 - If $\Lambda > 0 \implies$ Reject $\mathcal{H}_0$, declare **CYBER THREAT (Tampering / Intercept-Resend)**.
-- If $\Lambda \le 0 \implies$ Accept $\mathcal{H}_0$, declare **BENIGN CHANNEL / LEGITIMATE**.
+- If $\Lambda \le 0 \implies$ Accept $\mathcal{H}_0$.
+
+The detector flags a measurement when $\Lambda > 0$ **or** the error rate exceeds the threshold.
 
 ---
 
-## 5. Non-Repudiation Dual-Threshold Proof (Arbiter Charlie)
+## 5. Dual-Threshold Non-Repudiation Rule (Arbiter Charlie)
 
 In a 3-party protocol (Alice, Bob, Arbiter Charlie):
 - Bob verifies using threshold $s_v$.
@@ -93,7 +99,7 @@ $$p_{\text{channel}} < s_v < s_a < 0.50$$
 
 If Bob accepts a signature, the error rate $e_B \le s_v$. For Alice to successfully repudiate to Charlie, she would need Bob's forwarded measurement tokens to exhibit an error rate $e_C > s_a$ when evaluated by Charlie.
 
-By the quantum symmetrization bound:
+Assuming Bob's and Charlie's qubits are symmetrised samples of the same signature, the bound used in the code is:
 $$P_{\text{repudiate}} = P(e_B \le s_v \land e_C > s_a) \le \exp\left( -2 N (s_a - s_v)^2 \right)$$
 
-Since $s_a - s_v > 0$, this repudiation probability is bounded by $O(2^{-N})$, providing **unconditional non-repudiation**.
+With the default gap $s_a - s_v = 0.08$ this is weak for short messages: about $0.90$ at $N = 8$ and $0.06$ at $N = 216$. The prototype does not implement symmetrisation, so this illustrates the decision rule and is not a proof of non-repudiation.

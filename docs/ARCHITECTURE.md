@@ -29,7 +29,7 @@
        │     ├── Neyman-Pearson Likelihood Ratio Test (LRT)
        │     ├── Hoeffding Statistical Confidence Bounds (99% CI)
        │     └── State Fidelity & Trace Distance Analysis
-       └── 5. Deterministic Decision Gate (Accept if error <= s_v)
+       └── 5. Threshold Decision Gate (Accept if error <= s_v)
                  │
                  ▼ (In Case of Dispute)
 [ Arbiter: Charlie (Non-Repudiation Resolution) ]
@@ -43,7 +43,7 @@ QDS/
 ├── run_demo.py               # Standalone interactive CLI demonstration for judges
 ├── run_dashboard.bat         # 1-Click launcher for Streamlit web dashboard
 ├── run_all.bat               # 1-Click test suite + benchmark + CLI demo runner
-├── requirements.txt          # Production dependencies (qiskit, streamlit, pytest, etc.)
+├── requirements.txt          # Python dependencies (qiskit, streamlit, pytest, etc.)
 │
 ├── dashboard/
 │   └── app.py                # Modern 6-tab Streamlit Security Operations Center
@@ -72,7 +72,7 @@ QDS/
 │   └── test_arbiter.py       # 3-party dispute resolution tests
 │
 ├── data/
-│   ├── sih_benchmark_results.csv   # Empirical benchmark dataset (30 trials, 100% accuracy)
+│   ├── sih_benchmark_results.csv   # Benchmark dataset (95 trials, packet and single-state scope)
 │   └── pipeline_security_dataset.csv
 │
 └── docs/

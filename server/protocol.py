@@ -5,6 +5,7 @@ Defines message types, payload contracts, and serialization helpers
 for communication between Flutter clients and the Python QDS Gateway.
 """
 
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -31,6 +32,13 @@ ERR_UNKNOWN_TYPE = "unknown_type"
 ERR_NOT_REGISTERED = "not_registered"
 ERR_RECEIVER_OFFLINE = "receiver_offline"
 ERR_PROCESSING_FAILED = "processing_failed"
+ERR_AUTH_FAILED = "auth_failed"
+ERR_IDENTITY_MISMATCH = "identity_mismatch"
+ERR_MESSAGE_TOO_LONG = "message_too_long"
+
+# One quantum circuit is simulated per message bit, so signing time grows
+# linearly with message size.
+MAX_MESSAGE_BYTES = 256
 
 
 def now_utc_iso() -> str:
@@ -119,11 +127,20 @@ def create_message_result_envelope(
     Construct the full network envelope for a verified (or flagged) message.
     Preserves raw packet and actual cryptographic verification outputs.
     """
-    message_id = (
+    signature_id = (
         packet.get("payload", {}).get("signature_id")
         or packet.get("payload", {}).get("qds_signature", {}).get("signature_id")
         or ""
     )
+
+    # Clients drop repeated message IDs. A replayed or tampered packet reuses the
+    # original signature_id, so rejected packets get their own ID; otherwise the
+    # receiver would never see the alert.
+    if verification_result.get("final_decision") == "TRUSTED" and signature_id:
+        message_id = signature_id
+    else:
+        message_id = str(uuid.uuid4())
+
     timestamp = (
         packet.get("payload", {}).get("timestamp")
         or packet.get("payload", {}).get("qds_signature", {}).get("timestamp")
@@ -135,6 +152,7 @@ def create_message_result_envelope(
     return {
         "type": TYPE_MESSAGE_RESULT,
         "message_id": message_id,
+        "signature_id": signature_id,
         "sender_id": sender_id,
         "receiver_id": receiver_id,
         "message": message,

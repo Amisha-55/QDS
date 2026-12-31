@@ -5,6 +5,8 @@ Tracks active client connections by user_id and role (X=sender, Y=receiver),
 and provides thread-safe async message dispatching.
 """
 
+import hashlib
+import hmac
 import logging
 from typing import Any, Dict, Optional
 from fastapi import WebSocket
@@ -22,6 +24,17 @@ class WebSocketManager:
         self._roles: Dict[str, str] = {}
         # Reverse map WebSocket -> user_id
         self._socket_to_user: Dict[WebSocket, str] = {}
+        # Map user_id -> SHA-256 of the secret that first claimed the identity
+        self._secret_hashes: Dict[str, bytes] = {}
+
+    def claim_identity(self, user_id: str, client_secret: str) -> bool:
+        """
+        Trust on first use: the first client to register a user_id binds it to its
+        secret until the gateway restarts. Returns False for any other secret.
+        """
+        digest = hashlib.sha256(client_secret.encode("utf-8")).digest()
+        known = self._secret_hashes.setdefault(user_id, digest)
+        return hmac.compare_digest(known, digest)
 
     async def connect(self, websocket: WebSocket) -> None:
         """Accept an incoming WebSocket connection."""
@@ -33,6 +46,12 @@ class WebSocketManager:
         Register or re-register a client with an identity and role.
         Closes any previously stale connection for the same user_id cleanly.
         """
+        # The socket may be switching identity (role change in the app)
+        previous_user = self._socket_to_user.get(websocket)
+        if previous_user and previous_user != user_id:
+            self._connections.pop(previous_user, None)
+            self._roles.pop(previous_user, None)
+
         if user_id in self._connections:
             old_socket = self._connections[user_id]
             if old_socket != websocket:

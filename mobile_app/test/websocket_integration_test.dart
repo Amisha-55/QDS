@@ -471,6 +471,76 @@ void main() {
     });
   });
 
+  group('Gateway rejections and replay alerts', () {
+    late FakeWebSocket fakeSocket;
+    late MessagingService service;
+
+    setUp(() async {
+      fakeSocket = FakeWebSocket();
+      service = MessagingService(
+        client: WebSocketClient(
+          connector: (url) async => fakeSocket,
+          autoReconnect: false,
+        ),
+      );
+      await service.connect();
+    });
+
+    tearDown(() async => service.dispose());
+
+    test('Registration carries a stable device secret', () {
+      service.registerIdentity(userId: 'X', role: 'sender');
+      final first = jsonDecode(fakeSocket.sentFrames.last) as Map<String, dynamic>;
+      service.registerIdentity(userId: 'X', role: 'sender');
+      final second = jsonDecode(fakeSocket.sentFrames.last) as Map<String, dynamic>;
+
+      expect(first['client_secret'], hasLength(64));
+      expect(second['client_secret'], equals(first['client_secret']));
+    });
+
+    test('Gateway error marks the pending message as failed', () async {
+      await service.sendMessage(
+        conversationId: 'conv_y',
+        content: 'Rejected',
+        senderRole: UserRole.sender,
+        senderName: 'Sender X',
+      );
+      fakeSocket.feedIncoming({'type': 'error', 'error_code': 'not_registered', 'message': 'no'});
+      await Future.delayed(const Duration(milliseconds: 10));
+
+      final messages = await service.getMessages('conv_y');
+      expect(messages.single.status, equals(MessageDeliveryStatus.failed));
+    });
+
+    test('Replayed packet with its own message_id reaches the receiver', () async {
+      final received = <MessageModel>[];
+      final sub = service.onMessageReceived.listen(received.add);
+
+      for (final replay in [false, true]) {
+        fakeSocket.feedIncoming({
+          'type': 'message_result',
+          'message_id': replay ? 'alert-1' : 'sig-1',
+          'signature_id': 'sig-1',
+          'sender_id': 'X',
+          'receiver_id': 'Y',
+          'message': 'Pay 100',
+          'security': {
+            'final_decision': replay ? 'INVALID / SUSPICIOUS' : 'TRUSTED',
+            'likely_attack_type': replay ? 'REPLAY' : 'LEGITIMATE',
+            'classical_signature_valid': true,
+            'qds_valid': true,
+            'replay_detected': replay,
+          },
+        });
+      }
+      await Future.delayed(const Duration(milliseconds: 10));
+
+      expect(received, hasLength(2));
+      expect(received.last.securityStatus, equals(QdsSecurityStatus.threatDetected));
+      await sub.cancel();
+    });
+  });
+
   group('Receiving ACK for Sent Message', () {
     test('ACK transitions local sending message to delivered and attaches telemetry', () async {
       final fakeSocket = FakeWebSocket();

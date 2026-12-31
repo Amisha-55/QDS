@@ -31,7 +31,10 @@ def comprehensive_threat_classification(counts, shots, threshold=THRESHOLD, num_
     1. Hoeffding statistical confidence intervals.
     2. Likelihood Ratio Test (LRT) against interception hypothesis.
     3. Quantum state fidelity and trace distance bounds.
-    4. Information-theoretic forgery upper bound.
+    4. Idealised forgery upper bound (assumes secret bases).
+
+    A measurement is flagged when the error rate exceeds the threshold OR the
+    LRT favours the attack hypothesis.
     """
     from math_model import QDSMathematicalModel
     
@@ -53,12 +56,13 @@ def comprehensive_threat_classification(counts, shots, threshold=THRESHOLD, num_
     
     p_forgery = QDSMathematicalModel.calculate_forgery_probability(
         num_qubits=num_qubits,
-        error_rate=error_rate,
         threshold=threshold
     )
     
+    detected = error_rate > threshold or lrt["decision"] == "ATTACK"
+
     # Non-AI Classification Logic
-    if error_rate <= threshold:
+    if not detected:
         threat_type = "NONE"
         status = "LEGITIMATE"
         threat_severity = "LOW"
@@ -77,6 +81,7 @@ def comprehensive_threat_classification(counts, shots, threshold=THRESHOLD, num_
         
     return {
         "status": status,
+        "detected": detected,
         "threat_type": threat_type,
         "threat_severity": threat_severity,
         "error_rate": error_rate,

@@ -16,9 +16,36 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from attack_suite import QDSAttackSuite
-from math_model import QDSMathematicalModel
+from config import STATES
+
+PAULI_ATTACKS = ["bit_flip", "phase_flip", "bit_phase_flip"]
 
 OUTPUT_CSV = os.path.join(os.path.dirname(__file__), "..", "data", "sih_benchmark_results.csv")
+
+
+def summarize(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Confusion counts and rates computed from benchmark rows."""
+    labels = [r["eval_classification"] for r in records]
+    tp, tn, fp, fn = (
+        labels.count(name)
+        for name in ("TRUE_POSITIVE", "TRUE_NEGATIVE", "FALSE_POSITIVE", "FALSE_NEGATIVE")
+    )
+
+    def ratio(part: int, whole: int) -> float:
+        return part / whole if whole else 0.0
+
+    return {
+        "trials": len(records),
+        "tp": tp,
+        "tn": tn,
+        "fp": fp,
+        "fn": fn,
+        "accuracy": ratio(tp + tn, len(records)),
+        "precision": ratio(tp, tp + fp),
+        "recall": ratio(tp, tp + fn),
+        "fpr": ratio(fp, fp + tn),
+        "f1": ratio(2 * tp, 2 * tp + fp + fn),
+    }
 
 
 def execute_comprehensive_benchmark(trials_per_scenario: int = 5) -> List[Dict[str, Any]]:
@@ -27,16 +54,32 @@ def execute_comprehensive_benchmark(trials_per_scenario: int = 5) -> List[Dict[s
 
     print(f"Starting QDS Threat Detection Benchmark ({trials_per_scenario} trials per scenario)...")
     
+    # Packet scope: full signed packets, as the gateway sees them.
+    # Single-state scope: one noisy qubit state. A Pauli operator does not change
+    # its own eigenstates, so 3 of these 9 attack cases are undetectable by design.
     scenarios = [
-        ("CLEAN_LEGITIMATE", lambda: suite.run_clean_scenario("AUTHORIZED_DATA_PACKET"), False),
-        ("SIGNATURE_FORGERY", lambda: suite.run_forgery_attack("TRANSFER_100", "TRANSFER_99999"), True),
-        ("IMPERSONATION", lambda: suite.run_impersonation_attack("FORGED_SENDER_IDENTITY"), True),
-        ("REPLAY_ATTACK", lambda: suite.run_replay_attack("REPLAYED_COMMAND_TRANSACTION"), True),
-        ("CHANNEL_BIT_FLIP", lambda: suite.run_channel_manipulation("Z", "bit_flip", 0.05), True),
-        ("CHANNEL_PHASE_FLIP", lambda: suite.run_channel_manipulation("X", "phase_flip", 0.05), True),
+        ("CLEAN_LEGITIMATE", "packet", lambda: suite.run_clean_scenario("AUTHORIZED_DATA_PACKET"), False),
+        ("SIGNATURE_FORGERY", "packet", lambda: suite.run_forgery_attack("TRANSFER_100", "TRANSFER_99999"), True),
+        ("IMPERSONATION", "packet", lambda: suite.run_impersonation_attack("FORGED_SENDER_IDENTITY"), True),
+        ("REPLAY_ATTACK", "packet", lambda: suite.run_replay_attack("REPLAYED_COMMAND"), True),
     ]
+    for attack in PAULI_ATTACKS:
+        scenarios.append((
+            f"PACKET_CHANNEL_{attack.upper()}", "packet",
+            lambda attack=attack: suite.run_packet_channel_attack("CHANNEL_PACKET", attack), True,
+        ))
+    for state in STATES:
+        scenarios.append((
+            f"CLEAN_CHANNEL_{state}", "single_state",
+            lambda state=state: suite.run_channel_manipulation(state, None, 0.05), False,
+        ))
+        for attack in PAULI_ATTACKS:
+            scenarios.append((
+                f"CHANNEL_{attack.upper()}_{state}", "single_state",
+                lambda state=state, attack=attack: suite.run_channel_manipulation(state, attack, 0.05), True,
+            ))
 
-    for scenario_name, runner, is_attack in scenarios:
+    for scenario_name, scope, runner, is_attack in scenarios:
         for trial in range(1, trials_per_scenario + 1):
             suite.reset_replay_cache()
             start = time.perf_counter()
@@ -59,6 +102,7 @@ def execute_comprehensive_benchmark(trials_per_scenario: int = 5) -> List[Dict[s
             record = {
                 "trial_id": f"{scenario_name}_{trial}",
                 "scenario": scenario_name,
+                "scope": scope,
                 "is_attack": is_attack,
                 "detected": detected,
                 "final_decision": decision,
@@ -68,7 +112,7 @@ def execute_comprehensive_benchmark(trials_per_scenario: int = 5) -> List[Dict[s
                 "threat_classification": res.get("threat_classification", "NONE"),
             }
             records.append(record)
-            print(f"  [{scenario_name:<20} | Trial {trial}] -> {eval_class} ({elapsed_ms:.1f} ms)")
+            print(f"  [{scenario_name:<30} | Trial {trial}] -> {eval_class} ({elapsed_ms:.1f} ms)")
 
     # Save to CSV
     os.makedirs(os.path.dirname(OUTPUT_CSV), exist_ok=True)
@@ -81,30 +125,11 @@ def execute_comprehensive_benchmark(trials_per_scenario: int = 5) -> List[Dict[s
 
     print(f"\n[OK] Benchmark completed. Results saved to: {OUTPUT_CSV}")
     
-    # Compute summary metrics
-    tp = sum(1 for r in records if r["eval_classification"] == "TRUE_POSITIVE")
-    tn = sum(1 for r in records if r["eval_classification"] == "TRUE_NEGATIVE")
-    fp = sum(1 for r in records if r["eval_classification"] == "FALSE_POSITIVE")
-    fn = sum(1 for r in records if r["eval_classification"] == "FALSE_NEGATIVE")
-    
-    precision = tp / (tp + fp) if (tp + fp) > 0 else 1.0
-    recall = tp / (tp + fn) if (tp + fn) > 0 else 1.0
-    accuracy = (tp + tn) / len(records) if records else 1.0
-    f1 = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 1.0
-
-    print("\n==========================================")
-    print("       BENCHMARK EVALUATION SUMMARY       ")
-    print("==========================================")
-    print(f"  Total Experiments:  {len(records)}")
-    print(f"  True Positives:     {tp}")
-    print(f"  True Negatives:     {tn}")
-    print(f"  False Positives:    {fp}")
-    print(f"  False Negatives:    {fn}")
-    print(f"  Accuracy:           {accuracy * 100:.2f}%")
-    print(f"  Precision:          {precision * 100:.2f}%")
-    print(f"  Recall (TPR):       {recall * 100:.2f}%")
-    print(f"  F1 Score:           {f1:.4f}")
-    print("==========================================")
+    for scope in ("packet", "single_state"):
+        summary = summarize([r for r in records if r["scope"] == scope])
+        print(f"\n--- {scope.upper()} SCOPE ---")
+        for name, value in summary.items():
+            print(f"  {name:<10} {value:.2%}" if isinstance(value, float) else f"  {name:<10} {value}")
 
     return records
 
